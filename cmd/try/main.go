@@ -1,0 +1,282 @@
+// Command try runs the core planner against real OneMap data, for checking
+// latest departures by hand before the bot exists.
+//
+//	go run ./cmd/try -from "Bartley MRT" -to "Oasis LRT" -arrive 13:00 -tomorrow
+//
+// Places can be search text or "lat,lng". Credentials come from .env.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/jiahw4ng/leaveby/internal/clock"
+	"github.com/jiahw4ng/leaveby/internal/core"
+	"github.com/jiahw4ng/leaveby/internal/onemap"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	var (
+		from     = flag.String("from", "", "start: search text or lat,lng")
+		to       = flag.String("to", "", "destination: search text or lat,lng")
+		arrive   = flag.String("arrive", "", "arrival time HH:MM")
+		tomorrow = flag.Bool("tomorrow", false, "arrive tomorrow instead of today")
+		noBus    = flag.Bool("nobus", false, "turn bus off")
+		noMRT    = flag.Bool("nomrt", false, "turn MRT off")
+		noLRT    = flag.Bool("nolrt", false, "turn LRT off")
+		maxWalk  = flag.Int("maxwalk", 1000, "maximum walking distance, metres")
+		buffer   = flag.Int("buffer", 10, "buffer, minutes")
+		record   = flag.String("record", "", "directory to save raw OneMap responses in")
+		envFile  = flag.String("env", ".env", "file with ONEMAP_EMAIL and ONEMAP_PASSWORD")
+	)
+	flag.Parse()
+	if *from == "" || *to == "" || *arrive == "" {
+		flag.Usage()
+		return errors.New("-from, -to and -arrive are required")
+	}
+	if err := loadEnv(*envFile); err != nil {
+		return err
+	}
+	email, password := os.Getenv("ONEMAP_EMAIL"), os.Getenv("ONEMAP_PASSWORD")
+	if email == "" || password == "" {
+		return errors.New("ONEMAP_EMAIL and ONEMAP_PASSWORD must be set")
+	}
+
+	now := clock.Real{}.Now()
+	hm, err := time.ParseInLocation("15:04", *arrive, clock.SGT)
+	if err != nil {
+		return fmt.Errorf("-arrive: %w", err)
+	}
+	day := 0
+	if *tomorrow {
+		day = 1
+	}
+	arriveBy := time.Date(now.Year(), now.Month(), now.Day()+day, hm.Hour(), hm.Minute(), 0, 0, clock.SGT)
+
+	om := onemap.New(email, password, nil)
+	var routeCalls atomic.Int64
+	om.Record = func(kind string, q url.Values, body []byte) {
+		if kind == "route" {
+			routeCalls.Add(1)
+		}
+		if *record == "" {
+			return
+		}
+		name := kind
+		if kind == "route" {
+			name = fmt.Sprintf("route-%s-%s", strings.ToLower(q.Get("mode")), strings.ReplaceAll(q.Get("time"), ":", ""))
+		}
+		path := filepath.Join(*record, name+".json")
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, "record:", err)
+		}
+	}
+	if *record != "" {
+		if err := os.MkdirAll(*record, 0o755); err != nil {
+			return err
+		}
+	}
+
+	ctx := context.Background()
+	start, err := resolve(ctx, om, *from)
+	if err != nil {
+		return fmt.Errorf("-from: %w", err)
+	}
+	end, err := resolve(ctx, om, *to)
+	if err != nil {
+		return fmt.Errorf("-to: %w", err)
+	}
+
+	p := core.DefaultPrefs()
+	p.BusOn, p.MRTOn, p.LRTOn = !*noBus, !*noMRT, !*noLRT
+	p.MaxWalkM, p.BufferMin = *maxWalk, *buffer
+	if !p.BusOn && !p.MRTOn && !p.LRTOn {
+		return errors.New("at least one mode must stay on")
+	}
+
+	fmt.Printf("From      %s  (%.6f, %.6f)\n", start.Name, start.LatLng.Lat, start.LatLng.Lng)
+	fmt.Printf("To        %s  (%.6f, %.6f)\n", end.Name, end.LatLng.Lat, end.LatLng.Lng)
+	fmt.Printf("Arrive by %s   (now %s)\n", arriveBy.Format("Mon 2 Jan 15:04"), now.Format("15:04:05"))
+	fmt.Printf("Prefs     bus %v, MRT %v, LRT %v, max walk %d m, buffer %d min\n\n", p.BusOn, p.MRTOn, p.LRTOn, p.MaxWalkM, p.BufferMin)
+
+	pl := core.Planner{Router: om, Clock: clock.Real{}}
+	t0 := time.Now()
+	res, err := pl.Plan(ctx, start.LatLng, end.LatLng, arriveBy, p)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Search took %s, %d OneMap routing requests, %d distinct itineraries pooled\n\n", time.Since(t0).Round(time.Millisecond), routeCalls.Load(), len(res.Search.Pool))
+
+	switch res.Kind {
+	case core.PlanNoRoute:
+		fmt.Println("No public transport route arrives on time (7a).")
+		if res.HasEarliest {
+			fmt.Printf("Earliest arrival: leave %s, arrive %s (%s late). Consider ride-hailing.\n",
+				hhmm(res.Earliest.Start), hhmm(res.Earliest.End), res.Earliest.End.Sub(arriveBy).Round(time.Minute))
+			fmt.Println("   ", describe(res.Earliest))
+		}
+		return nil
+	case core.PlanFiltersExclude:
+		fmt.Println("Your mode filters exclude every on-time route (7b). With all modes on:")
+		p = p.WithAllModes()
+	}
+
+	opts := core.RouteOptions(res.Search.Routes, nil)
+	fmt.Println("Route options:")
+	for i, o := range opts {
+		it := o.Itinerary
+		labels := make([]string, len(o.Labels))
+		for j, l := range o.Labels {
+			labels[j] = strings.ReplaceAll(string(l), "_", " ")
+		}
+		fmt.Printf(" %d. [%s]\n    leave %s, arrive %s, %s, walk %.0f m, %d transfer(s), OneMap fare %s\n    %s\n",
+			i+1, strings.Join(labels, ", "), hhmmss(it.Start), hhmmss(it.End), it.Duration.Round(time.Minute), it.WalkDistance, it.Transfers, fareText(it.OneMapFare), describe(it))
+	}
+
+	fmt.Println("\nAll on-time routes (latest run of each):")
+	for _, it := range res.Search.Routes {
+		fmt.Printf("    leave %s, arrive %s, walk %4.0f m  %s\n", hhmmss(it.Start), hhmmss(it.End), it.WalkDistance, describe(it))
+	}
+
+	chosen := opts[0].Itinerary // leave latest
+	fmt.Printf("\nFor option 1 (leave latest %s):\n", hhmmss(chosen.Start))
+	safe, ok, err := pl.SafeDeparture(ctx, res.Search, core.RouteKey(chosen), start.LatLng, end.LatLng, p)
+	switch {
+	case err != nil:
+		fmt.Println("  safe departure: error:", err)
+	case !ok:
+		fmt.Printf("  safe departure: none (arriving %d min early is not possible)\n", p.BufferMin)
+	default:
+		fmt.Printf("  safe departure: leave %s, arrive %s  %s\n", hhmmss(safe.Start), hhmmss(safe.End), describe(safe))
+	}
+
+	fb, err := pl.Fallback(ctx, start.LatLng, end.LatLng, core.MissedDepartAt(chosen.Start), arriveBy, p)
+	switch {
+	case err != nil:
+		fmt.Println("  if missed: error:", err)
+	case !fb.Found:
+		fmt.Println("  if missed: no public transport left; only ride-hailing")
+	case fb.Late <= 0:
+		fmt.Printf("  if missed: next option leaves %s, arrives %s, still on time\n", hhmmss(fb.Itinerary.Start), hhmmss(fb.Itinerary.End))
+	default:
+		fmt.Printf("  if missed: next option leaves %s, arrives %s, %s late  %s\n", hhmmss(fb.Itinerary.Start), hhmmss(fb.Itinerary.End), fb.Late.Round(time.Second), describe(fb.Itinerary))
+	}
+	fmt.Printf("\nTotal OneMap routing requests: %d\n", routeCalls.Load())
+	return nil
+}
+
+// resolve turns "lat,lng" or search text into a place, taking the top match.
+func resolve(ctx context.Context, om *onemap.Client, s string) (core.Place, error) {
+	if lat, lng, ok := strings.Cut(s, ","); ok {
+		la, err1 := strconv.ParseFloat(strings.TrimSpace(lat), 64)
+		lo, err2 := strconv.ParseFloat(strings.TrimSpace(lng), 64)
+		if err1 == nil && err2 == nil {
+			ll := core.LatLng{Lat: la, Lng: lo}
+			p, found, err := om.Reverse(ctx, ll)
+			if err != nil || !found {
+				return core.Place{Name: "Shared location", LatLng: ll}, nil
+			}
+			p.LatLng = ll // always route from the user's own pin
+			return p, nil
+		}
+	}
+	matches, found, err := om.Search(ctx, s)
+	if err != nil {
+		return core.Place{}, err
+	}
+	cands, exact := core.NarrowPlaces(s, matches)
+	if len(cands) == 0 {
+		return core.Place{}, fmt.Errorf("no match for %q", s)
+	}
+	if !exact && len(cands) > 1 {
+		fmt.Fprintf(os.Stderr, "note: %q has %d candidates (from %d OneMap matches), using the first; be more specific to pick another:\n", s, len(cands), found)
+		for i, c := range cands {
+			if i == 5 {
+				fmt.Fprintf(os.Stderr, "      ... and %d more\n", len(cands)-5)
+				break
+			}
+			fmt.Fprintf(os.Stderr, "      %s\n", c.Name)
+		}
+	}
+	return cands[0], nil
+}
+
+func describe(it core.Itinerary) string {
+	var parts []string
+	for _, l := range it.TransitLegs() {
+		name := l.RouteShortName
+		switch l.Mode {
+		case core.LegBus:
+			name = "Bus " + name
+		case core.LegTram:
+			name += " (LRT)"
+		}
+		parts = append(parts, fmt.Sprintf("%s %s>%s", name, l.From.Code, l.To.Code))
+	}
+	if len(parts) == 0 {
+		return "walk only"
+	}
+	return strings.Join(parts, " | ")
+}
+
+func fareText(s string) string {
+	if s == "" {
+		return "n/a"
+	}
+	if _, err := strconv.ParseFloat(s, 64); err == nil {
+		return "$" + s
+	}
+	return s
+}
+
+func hhmm(t time.Time) string   { return t.In(clock.SGT).Format("15:04") }
+func hhmmss(t time.Time) string { return t.In(clock.SGT).Format("15:04:05") }
+
+// loadEnv sets variables from a KEY=VALUE file without overriding ones
+// already set. Values may be wrapped in single or double quotes.
+func loadEnv(path string) error {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(strings.TrimPrefix(k, "export ")), strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		if _, set := os.LookupEnv(k); !set {
+			os.Setenv(k, v)
+		}
+	}
+	return sc.Err()
+}

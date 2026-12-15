@@ -1,0 +1,31 @@
+version: "2"
+
+run:
+  timeout: 3m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose     # HTTP response bodies are closed
+    - errorlint     # errors.Is/As instead of == and type switches
+    - gocritic
+    - misspell
+    - noctx         # HTTP requests carry a context
+    - nolintlint    # //nolint directives are specific and justified
+    - unconvert
+    - usestdlibvars # http.MethodGet etc.
+  settings:
+    misspell:
+      locale: UK # the docs use British spelling
+  exclusions:
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/jiahw4ng/leaveby

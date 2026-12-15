@@ -1,0 +1,39 @@
+GOLANGCI_LINT_VERSION := v2.16.0
+
+.PHONY: help tools fmt fmt-check lint vet test test-race cover build check try
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
+
+tools: ## Install the pinned golangci-lint
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+fmt: ## Format code (gofumpt, goimports)
+	golangci-lint fmt ./...
+
+fmt-check: ## Fail if code is not formatted
+	golangci-lint fmt --diff ./...
+
+lint: ## Run linters
+	golangci-lint run ./...
+
+vet: ## Run go vet
+	go vet ./...
+
+test: ## Run tests
+	go test ./...
+
+test-race: ## Run tests with the race detector
+	go test -race -count=1 ./...
+
+cover: ## Run tests with coverage
+	go test -count=1 -cover ./...
+
+build: ## Build all packages
+	go build ./...
+
+check: fmt-check lint test-race ## Everything CI would run
+
+# Example: make try FROM="Bartley MRT" TO="Oasis LRT" ARRIVE=13:00 ARGS=-tomorrow
+try: ## Run the planner against live OneMap
+	go run ./cmd/try -from "$(FROM)" -to "$(TO)" -arrive "$(ARRIVE)" $(ARGS)
