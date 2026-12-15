@@ -3,18 +3,22 @@ package core
 import (
 	"context"
 	"errors"
-	"time"
+
+	"github.com/samber/lo"
 )
 
-// SafeDeparture returns the chosen route's latest run that arrives by the
-// arrival time minus the user's buffer. Public transport runs at fixed times,
-// so the buffer is applied to the arrival, never subtracted from the latest
-// departure.
+// SafeDeparture returns the run to take to arrive with the user's buffer to
+// spare: the chosen route's latest run arriving by the arrival time minus the
+// buffer (design: Safe departure).
 //
-// The search pool usually holds that run already. If not, it searches again
-// for the earlier arrival and takes the chosen route's run, or the
-// leave-latest route if the chosen one is absent. ok is false when no safe
-// departure exists, e.g. the earlier arrival has already passed.
+// The buffer is applied to the arrival, never subtracted from the latest
+// departure: public transport runs at fixed times, so "10 minutes earlier"
+// usually means waiting for the same bus.
+//
+// The search pool usually holds that earlier run already. If not, it searches
+// again for the earlier arrival and takes the chosen route's run there, or the
+// leave-latest route if the chosen one did not come back. ok is false when
+// there is no safe departure, e.g. the buffered arrival time has passed.
 func (pl Planner) SafeDeparture(ctx context.Context, res SearchResult, routeKey string, from, to LatLng, p Prefs) (it Itinerary, ok bool, err error) {
 	safeBy := res.ArriveBy.Add(-p.Buffer())
 	if it, ok := latestRunOf(res.Pool, routeKey, safeBy); ok {
@@ -22,34 +26,21 @@ func (pl Planner) SafeDeparture(ctx context.Context, res SearchResult, routeKey 
 	}
 
 	again, err := pl.LatestDeparture(ctx, from, to, safeBy, p)
-	if errors.Is(err, ErrArrivalPassed) {
+	switch {
+	case errors.Is(err, ErrArrivalPassed):
 		return Itinerary{}, false, nil
-	}
-	if err != nil {
+	case err != nil:
 		return Itinerary{}, false, err
 	}
-	for _, r := range again.Routes {
-		if RouteKey(r) == routeKey {
-			return r, true, nil
-		}
-	}
-	if len(again.Routes) > 0 {
-		return again.Routes[0], true, nil // leave latest
-	}
-	return Itinerary{}, false, nil
+	it, ok = chosenOrLatest(again.Routes, routeKey)
+	return it, ok, nil
 }
 
-// latestRunOf returns the latest run of routeKey in pool arriving by arriveBy.
-func latestRunOf(pool []Itinerary, routeKey string, arriveBy time.Time) (Itinerary, bool) {
-	var best Itinerary
-	found := false
-	for _, it := range pool {
-		if it.End.After(arriveBy) || RouteKey(it) != routeKey {
-			continue
-		}
-		if !found || it.Start.After(best.Start) {
-			best, found = it, true
-		}
+// chosenOrLatest picks routeKey's run from routes (latest first), falling
+// back to the route that leaves latest.
+func chosenOrLatest(routes []Itinerary, routeKey string) (Itinerary, bool) {
+	if chosen, ok := lo.Find(routes, func(r Itinerary) bool { return RouteKey(r) == routeKey }); ok {
+		return chosen, true
 	}
-	return best, found
+	return lo.First(routes)
 }

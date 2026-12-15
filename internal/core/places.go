@@ -1,14 +1,13 @@
 package core
 
 import (
-	"math"
-	"regexp"
-	"slices"
 	"strings"
+
+	"github.com/samber/lo"
 )
 
-// Place is a place search match: a name for display and the coordinates to
-// route from.
+// Place is a resolved place: a name for display and the coordinates to route
+// from (UC07).
 type Place struct {
 	Name       string `json:"name"`
 	Address    string `json:"address,omitempty"`
@@ -17,135 +16,123 @@ type Place struct {
 }
 
 const (
-	samePlaceM   = 20  // matches closer than this are the same place
-	sameStationM = 600 // a station's per-line entries can be this far apart
-)
-
-var (
-	// "PUNGGOL MRT STATION EXIT A", "BUANGKOK MRT STATION EXIT 1"
-	exitRe = regexp.MustCompile(`^(.*\bSTATION)\s+EXIT\s+\w+$`)
-	// "SERANGOON MRT STATION (NE12)", "DHOBY GHAUT MRT STATION (NS24 / NE6 / CC1)"
-	codesRe = regexp.MustCompile(`^(.*\bSTATION)\s*\(([^)]*)\)$`)
-	spaceRe = regexp.MustCompile(`\s+`)
-	parenRe = regexp.MustCompile(`\([^)]*\)`)
+	// samePlaceM: matches closer than this are the same place listed twice.
+	samePlaceM = 20
+	// sameStationM: a station's per-line entries can be this far apart
+	// (Serangoon's CC13 and NE12 are about 120 m apart, and its general
+	// entry 300 m from NE12).
+	sameStationM = 600
 )
 
 // NarrowPlaces turns OneMap's raw, fuzzy search matches into the candidates
-// UC07 offers, best first:
+// UC07 offers, best first.
 //
-//  1. Station exits are dropped when their station is also a match.
-//  2. A station's entries ("SERANGOON MRT STATION", "... (CC13)", "... (NE12)")
-//     merge into one, named with all its codes.
+// OneMap lists each station several times over: once per line, plus once per
+// exit. Left alone, "Punggol MRT" gives 8 matches with Punggol Coast first, and
+// UC07 would ask for more detail on almost every station name. So:
+//
+//  1. Exits are dropped when their station is also a match.
+//  2. A station's per-line entries merge into one, named with all its codes.
 //  3. Matches within 20 m of an earlier one are dropped.
 //  4. Matches whose name equals the query, ignoring case, "STATION" and line
-//     codes, come first; otherwise OneMap's order is kept.
+//     codes, move to the front; otherwise OneMap's order stands.
 //
-// exact is true when exactly one candidate matches the query that way, e.g.
-// "Punggol MRT" for PUNGGOL MRT STATION (NE17) and not PUNGGOL COAST.
+// exact is true when exactly one candidate equals the query that way, e.g.
+// "Punggol MRT" for PUNGGOL MRT STATION (NE17), so UC07 can confirm it alone.
 func NarrowPlaces(query string, matches []Place) (cands []Place, exact bool) {
-	// Stations present, by base name ("PUNGGOL MRT STATION").
-	stations := map[string]bool{}
-	for _, m := range matches {
-		if base, _, ok := stationName(m.Name); ok {
-			stations[base] = true
-		}
-	}
+	matches = dropExitsOfListedStations(matches)
+	merged := mergeSamePlaces(matches)
+	return exactMatchesFirst(query, lo.Map(merged, func(c *candidate, _ int) Place { return c.place() }))
+}
 
-	type group struct {
-		place Place
-		base  string
-		codes []string
+// candidate is a match being merged with the matches that denote the same
+// place.
+type candidate struct {
+	match   Place
+	station stationName // zero unless the match is a station
+	codes   []string    // every line code seen for the station
+}
+
+func newCandidate(m Place) *candidate {
+	st, codes := parseStation(m.Name)
+	return &candidate{match: m, station: st, codes: codes}
+}
+
+// sameStation reports whether c and o are entries of one station.
+func (c *candidate) sameStation(o *candidate) bool {
+	return c.station != "" && c.station == o.station && distanceM(c.match.LatLng, o.match.LatLng) <= sameStationM
+}
+
+// samePlace reports whether o duplicates c: the same station, or any match
+// within samePlaceM.
+func (c *candidate) samePlace(o *candidate) bool {
+	return c.sameStation(o) || distanceM(c.match.LatLng, o.match.LatLng) < samePlaceM
+}
+
+// absorb merges a duplicate into c, keeping c's coordinates and adding any
+// new line codes.
+func (c *candidate) absorb(o *candidate) {
+	if c.sameStation(o) {
+		c.codes = lo.Uniq(append(c.codes, o.codes...))
 	}
-	var groups []*group
+}
+
+// place returns the merged candidate, named "X STATION (A1 / B2)" for
+// stations.
+func (c *candidate) place() Place {
+	p := c.match
+	if c.station != "" {
+		p.Name = c.station.withCodes(c.codes)
+	}
+	return p
+}
+
+// dropExitsOfListedStations is step 1. An exit is kept when its station is
+// not a match, since it is then the only way to find that station.
+func dropExitsOfListedStations(matches []Place) []Place {
+	listed := lo.Keyify(lo.FilterMap(matches, func(m Place, _ int) (stationName, bool) {
+		st, _ := parseStation(m.Name)
+		return st, st != ""
+	}))
+	return lo.Reject(matches, func(m Place, _ int) bool {
+		st, isExit := exitOf(m.Name)
+		_, stationListed := listed[st]
+		return isExit && stationListed
+	})
+}
+
+// mergeSamePlaces is steps 2 and 3: each match either merges into the first
+// earlier candidate for the same place, or starts a new candidate.
+func mergeSamePlaces(matches []Place) []*candidate {
+	var cands []*candidate
 	for _, m := range matches {
-		name := strings.ToUpper(strings.TrimSpace(m.Name))
-		if sm := exitRe.FindStringSubmatch(name); sm != nil && stations[sm[1]] {
-			continue // 1
-		}
-		base, codes, isStation := stationName(name)
-		merged := false
-		for _, g := range groups {
-			d := distanceM(g.place.LatLng, m.LatLng)
-			if isStation && g.base == base && d <= sameStationM { // 2
-				g.codes = appendNew(g.codes, codes...)
-				merged = true
-				break
-			}
-			if d < samePlaceM { // 3
-				merged = true
-				break
-			}
-		}
-		if merged {
+		c := newCandidate(m)
+		if prev, found := lo.Find(cands, c.samePlace); found {
+			prev.absorb(c)
 			continue
 		}
-		g := &group{place: m}
-		if isStation {
-			g.base, g.codes = base, codes
-		}
-		groups = append(groups, g)
+		cands = append(cands, c)
 	}
+	return cands
+}
 
-	q := normalise(query)
-	var exactOnes, rest []Place
-	for _, g := range groups {
-		p := g.place
-		if g.base != "" {
-			p.Name = g.base
-			if len(g.codes) > 0 {
-				p.Name += " (" + strings.Join(g.codes, " / ") + ")"
-			}
-		}
-		if q != "" && normalise(p.Name) == q {
-			exactOnes = append(exactOnes, p)
-		} else {
-			rest = append(rest, p)
-		}
-	}
+// exactMatchesFirst is step 4.
+func exactMatchesFirst(query string, cands []Place) ([]Place, bool) {
+	q := normaliseName(query)
+	exactOnes, rest := lo.FilterReject(cands, func(p Place, _ int) bool {
+		return q != "" && normaliseName(p.Name) == q
+	})
 	return append(exactOnes, rest...), len(exactOnes) == 1
 }
 
-// stationName splits "X STATION (A1 / B2)" into "X STATION" and its codes.
-func stationName(name string) (base string, codes []string, ok bool) {
-	name = strings.ToUpper(strings.TrimSpace(name))
-	if sm := codesRe.FindStringSubmatch(name); sm != nil {
-		for c := range strings.SplitSeq(sm[2], "/") {
-			if c = strings.TrimSpace(c); c != "" {
-				codes = append(codes, c)
-			}
-		}
-		return strings.TrimSpace(sm[1]), codes, true
-	}
-	if strings.HasSuffix(name, " STATION") && !exitRe.MatchString(name) {
-		return name, nil, true
-	}
-	return "", nil, false
-}
+// stationName is a station's name without line codes, upper case, e.g.
+// "SERANGOON MRT STATION". Empty means "not a station".
+type stationName string
 
-// normalise upper-cases s and removes line codes and the word STATION, so
-// "Punggol MRT" matches "PUNGGOL MRT STATION (NE17)".
-func normalise(s string) string {
-	s = strings.ToUpper(s)
-	s = parenRe.ReplaceAllString(s, " ")
-	s = strings.ReplaceAll(s, " STATION", " ")
-	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
-}
-
-func appendNew(dst []string, vals ...string) []string {
-	for _, v := range vals {
-		if !slices.Contains(dst, v) {
-			dst = append(dst, v)
-		}
+// withCodes appends line codes: "SERANGOON MRT STATION (CC13 / NE12)".
+func (s stationName) withCodes(codes []string) string {
+	if len(codes) == 0 {
+		return string(s)
 	}
-	return dst
-}
-
-// distanceM is the great-circle distance in metres.
-func distanceM(a, b LatLng) float64 {
-	const r = 6371000.0
-	rad := math.Pi / 180
-	dLat := (b.Lat - a.Lat) * rad
-	dLng := (b.Lng - a.Lng) * rad
-	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(a.Lat*rad)*math.Cos(b.Lat*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
-	return 2 * r * math.Asin(math.Sqrt(h))
+	return string(s) + " (" + strings.Join(codes, " / ") + ")"
 }

@@ -1,37 +1,35 @@
 package core
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/samber/lo"
+)
 
 // WalkOnlyKey is the route key of an itinerary with no transit leg.
 const WalkOnlyKey = "WALK"
 
-// RouteKey identifies an itinerary's route independently of its times. It is
-// the ordered list of transit legs, each written as mode, routeShortName,
-// boarding stopCode and alighting stopCode:
+// RouteKey identifies an itinerary's route independently of its times, so
+// that runs of the same route at different times can be grouped:
 //
 //	BUS:158:62071>62139|SUBWAY:NE:NE12>NE17|TRAM:PE:PTC>PE6
 //
-// Walk legs, tripId, stopIndex and times are left out: they either sit between
-// points already in the key or change between runs of the same route.
+// It is the ordered list of transit legs, each as mode, routeShortName,
+// boarding stopCode and alighting stopCode. That captures the services and
+// lines, every interchange and the direction of travel (bus stops differ on
+// opposite sides of a road; stop order gives a train's direction).
+//
+// Left out on purpose: walk legs (they only join points already in the key),
+// and tripId, stopIndex and times (they change between runs of one route).
 func RouteKey(it Itinerary) string {
-	var b strings.Builder
-	for _, l := range it.Legs {
-		if !l.Transit {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte('|')
-		}
-		b.WriteString(l.Mode)
-		b.WriteByte(':')
-		b.WriteString(l.RouteShortName)
-		b.WriteByte(':')
-		b.WriteString(l.From.Code)
-		b.WriteByte('>')
-		b.WriteString(l.To.Code)
-	}
-	if b.Len() == 0 {
+	legs := it.TransitLegs()
+	if len(legs) == 0 {
 		return WalkOnlyKey
 	}
-	return b.String()
+	return strings.Join(lo.Map(legs, func(l Leg, _ int) string { return legKey(l) }), "|")
+}
+
+// legKey writes one transit leg of a route key, e.g. "SUBWAY:NE:NE12>NE17".
+func legKey(l Leg) string {
+	return l.Mode + ":" + l.RouteShortName + ":" + l.From.Code + ">" + l.To.Code
 }

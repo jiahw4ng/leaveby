@@ -1,14 +1,14 @@
-// Package coretest provides fakes for testing core: a router built from small
-// hand-made timetables that behaves like OneMap (first run of each route after
-// the requested time, at most 3 per call, routes sometimes left out).
 package coretest
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"sort"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/samber/lo"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
@@ -16,33 +16,8 @@ import (
 // ErrFake is returned by calls scripted to fail.
 var ErrFake = errors.New("fake router failure")
 
-// Leg is one transit leg of a fake route.
-type Leg struct {
-	Mode    string // core.LegBus, core.LegSubway or core.LegTram
-	Service string // routeShortName
-	From    string // boarding stopCode
-	To      string // alighting stopCode
-	Via     []string
-	Ride    time.Duration
-	Dist    float64 // metres
-}
-
-// Route is a fake route with a regular timetable on its first transit leg.
-// Later legs follow with a fixed Transfer gap (walk plus wait).
-//
-// A route with no Legs is walk-only: it can start at any requested time and
-// takes WalkTo.
-type Route struct {
-	Legs     []Leg
-	First    time.Time     // first boarding time at the first stop
-	Last     time.Time     // last boarding time; zero means no last run
-	Every    time.Duration // headway
-	WalkTo   time.Duration // home to first stop
-	WalkFrom time.Duration // last stop to destination
-	Transfer time.Duration // gap between consecutive transit legs
-	Walk     float64       // total walking distance, metres
-	Fare     string        // OneMap fare string, optional
-}
+// oneMapMaxItineraries is OneMap's cap on itineraries per call.
+const oneMapMaxItineraries = 3
 
 // Call records one Plan request.
 type Call struct {
@@ -50,191 +25,112 @@ type Call struct {
 	Mode     core.Mode
 }
 
-// Router is a fake core.Router. It is safe for concurrent use.
+// Router is a fake core.Router serving Routes. It records every call and is
+// safe for concurrent use, as the search calls it in parallel.
 type Router struct {
 	Routes []Route
-	// MaxPerCall caps itineraries per call; 0 means 3, like OneMap.
+	// MaxPerCall caps itineraries per call; 0 means 3, like OneMap. Set it to
+	// 1 to mimic OneMap answering a transit request with its single
+	// preferred route.
 	MaxPerCall int
 
 	mu      sync.Mutex
 	calls   []Call
 	failAll bool
-	failAt  map[int64]bool
-	hideAt  map[int64]map[string]bool
+	failAt  map[int64]bool            // departure time (ms) -> fail
+	hideAt  map[int64]map[string]bool // departure time (ms) -> route keys to leave out
 }
 
 // NewRouter returns a fake router serving routes.
 func NewRouter(routes ...Route) *Router { return &Router{Routes: routes} }
 
-// FailAll makes every call fail.
-func (r *Router) FailAll() { r.mu.Lock(); r.failAll = true; r.mu.Unlock() }
+// FailAll makes every call fail, as when OneMap is down.
+func (r *Router) FailAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failAll = true
+}
 
 // FailAt makes calls departing at t fail.
 func (r *Router) FailAt(t time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.failAt == nil {
-		r.failAt = map[int64]bool{}
-	}
+	r.failAt = setDefault(r.failAt)
 	r.failAt[t.UnixMilli()] = true
 }
 
 // HideAt leaves the route with routeKey out of calls departing at t, as
-// OneMap sometimes does.
+// OneMap sometimes does (bus 158 vanished at 12:16 and was back at 12:25).
 func (r *Router) HideAt(routeKey string, t time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.hideAt == nil {
-		r.hideAt = map[int64]map[string]bool{}
-	}
-	ms := t.UnixMilli()
-	if r.hideAt[ms] == nil {
-		r.hideAt[ms] = map[string]bool{}
-	}
-	r.hideAt[ms][routeKey] = true
+	r.hideAt = setDefault(r.hideAt)
+	r.hideAt[t.UnixMilli()] = setDefault(r.hideAt[t.UnixMilli()])
+	r.hideAt[t.UnixMilli()][routeKey] = true
 }
 
-// Calls returns the requests made so far, sorted by departure time.
+// Calls returns the requests made so far, by departure time then mode.
+// Parallel requests arrive in any order, so tests compare this sorted list.
 func (r *Router) Calls() []Call {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := append([]Call(nil), r.calls...)
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].DepartAt.Equal(out[j].DepartAt) {
-			return out[i].DepartAt.Before(out[j].DepartAt)
-		}
-		return out[i].Mode < out[j].Mode
+	out := slices.Clone(r.calls)
+	slices.SortFunc(out, func(a, b Call) int {
+		return cmp.Or(a.DepartAt.Compare(b.DepartAt), cmp.Compare(a.Mode, b.Mode))
 	})
 	return out
 }
 
 // Reset forgets recorded calls.
-func (r *Router) Reset() { r.mu.Lock(); r.calls = nil; r.mu.Unlock() }
+func (r *Router) Reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = nil
+}
 
-func (r *Router) Plan(ctx context.Context, from, to core.LatLng, departAt time.Time, mode core.Mode) ([]core.Itinerary, error) {
+// Plan implements core.Router: the next run of each route this mode serves,
+// minus hidden ones, earliest arrival first, capped like OneMap.
+func (r *Router) Plan(ctx context.Context, _, _ core.LatLng, departAt time.Time, mode core.Mode) ([]core.Itinerary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.mu.Lock()
-	r.calls = append(r.calls, Call{DepartAt: departAt, Mode: mode})
-	fail := r.failAll || r.failAt[departAt.UnixMilli()]
-	hidden := r.hideAt[departAt.UnixMilli()]
-	r.mu.Unlock()
+	hidden, fail := r.record(departAt, mode)
 	if fail {
 		return nil, ErrFake
 	}
-
-	var out []core.Itinerary
-	for _, rt := range r.Routes {
+	runs := lo.FilterMap(r.Routes, func(rt Route, _ int) (core.Itinerary, bool) {
 		if !rt.servedBy(mode) {
-			continue
-		}
-		it, ok := rt.NextRun(departAt)
-		if !ok || hidden[core.RouteKey(it)] {
-			continue
-		}
-		out = append(out, it)
-	}
-	// OneMap returns its best few: order by arrival, then by departure.
-	sort.SliceStable(out, func(i, j int) bool {
-		if !out[i].End.Equal(out[j].End) {
-			return out[i].End.Before(out[j].End)
-		}
-		return out[i].Start.After(out[j].Start)
-	})
-	max := r.MaxPerCall
-	if max == 0 {
-		max = 3
-	}
-	if len(out) > max {
-		out = out[:max]
-	}
-	return out, nil
-}
-
-// servedBy reports whether a OneMap mode would return this route.
-func (rt Route) servedBy(mode core.Mode) bool {
-	for _, l := range rt.Legs {
-		switch mode {
-		case core.ModeBus:
-			if l.Mode != core.LegBus {
-				return false
-			}
-		case core.ModeRail:
-			if l.Mode != core.LegSubway && l.Mode != core.LegTram {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// NextRun builds the first run whose start (leaving home) is at or after t.
-func (rt Route) NextRun(t time.Time) (core.Itinerary, bool) {
-	if len(rt.Legs) == 0 {
-		return rt.build(t, t.Add(rt.WalkTo)), true
-	}
-	board := rt.First
-	if earliest := t.Add(rt.WalkTo); board.Before(earliest) {
-		if rt.Every <= 0 {
 			return core.Itinerary{}, false
 		}
-		n := (earliest.Sub(board) + rt.Every - 1) / rt.Every
-		board = board.Add(n * rt.Every)
-	}
-	if !rt.Last.IsZero() && board.After(rt.Last) {
-		return core.Itinerary{}, false
-	}
-	return rt.build(board.Add(-rt.WalkTo), board), true
+		it, ok := rt.NextRun(departAt)
+		return it, ok && !hidden[core.RouteKey(it)]
+	})
+	slices.SortStableFunc(runs, arrivesSooner)
+	return runs[:min(len(runs), r.maxPerCall())], nil
 }
 
-// build assembles an itinerary leaving at start and boarding the first transit
-// leg at board (equal to the end of the walk for walk-only routes).
-func (rt Route) build(start, board time.Time) core.Itinerary {
-	it := core.Itinerary{Start: start, WalkDistance: rt.Walk, OneMapFare: rt.Fare}
-	if len(rt.Legs) == 0 {
-		it.Legs = []core.Leg{{Mode: core.LegWalk, Start: start, End: board, Distance: rt.Walk}}
-		it.End = board
-		it.Duration = it.End.Sub(it.Start)
-		return it
-	}
-	if rt.WalkTo > 0 {
-		it.Legs = append(it.Legs, core.Leg{Mode: core.LegWalk, Start: start, End: board, To: core.Stop{Code: rt.Legs[0].From}})
-	}
-	t := board
-	for i, l := range rt.Legs {
-		if i > 0 {
-			prev := rt.Legs[i-1]
-			next := t.Add(rt.Transfer)
-			if prev.To != l.From {
-				it.Legs = append(it.Legs, core.Leg{Mode: core.LegWalk, From: core.Stop{Code: prev.To}, To: core.Stop{Code: l.From}, Start: t, End: next})
-			}
-			t = next
-		}
-		leg := core.Leg{
-			Mode: l.Mode, Transit: true, RouteShortName: l.Service,
-			From: core.Stop{Code: l.From, Name: l.From}, To: core.Stop{Code: l.To, Name: l.To},
-			Start: t, End: t.Add(l.Ride), Distance: l.Dist,
-		}
-		for _, v := range l.Via {
-			leg.Intermediate = append(leg.Intermediate, core.Stop{Code: v, Name: v})
-		}
-		it.Legs = append(it.Legs, leg)
-		t = leg.End
-	}
-	end := t.Add(rt.WalkFrom)
-	if rt.WalkFrom > 0 {
-		last := rt.Legs[len(rt.Legs)-1]
-		it.Legs = append(it.Legs, core.Leg{Mode: core.LegWalk, From: core.Stop{Code: last.To}, Start: t, End: end})
-	}
-	it.End = end
-	it.Duration = end.Sub(start)
-	it.Transfers = len(rt.Legs) - 1
-	return it
+// record logs a call and returns how it is scripted to behave.
+func (r *Router) record(departAt time.Time, mode core.Mode) (hidden map[string]bool, fail bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, Call{DepartAt: departAt, Mode: mode})
+	ms := departAt.UnixMilli()
+	return r.hideAt[ms], r.failAll || r.failAt[ms]
 }
 
-// Key returns the route key of rt's itineraries.
-func (rt Route) Key() string {
-	it, _ := rt.NextRun(rt.First.Add(-rt.WalkTo))
-	return core.RouteKey(it)
+func (r *Router) maxPerCall() int {
+	return lo.Ternary(r.MaxPerCall > 0, r.MaxPerCall, oneMapMaxItineraries)
+}
+
+// arrivesSooner orders runs as OneMap ranks them: earlier arrival first,
+// then later departure.
+func arrivesSooner(a, b core.Itinerary) int {
+	return cmp.Or(a.End.Compare(b.End), b.Start.Compare(a.Start))
+}
+
+func setDefault[K comparable, V any](m map[K]V) map[K]V {
+	if m == nil {
+		return map[K]V{}
+	}
+	return m
 }

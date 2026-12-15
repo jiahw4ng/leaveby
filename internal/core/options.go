@@ -1,6 +1,14 @@
 package core
 
-// Option is one of the route options /plan offers.
+import (
+	"cmp"
+
+	"github.com/samber/lo"
+)
+
+// Option is one of the route options /plan offers (US5). Preferences differ
+// from trip to trip, so instead of a stored sort order the user sees the best
+// route for each option and picks one.
 type Option string
 
 const (
@@ -19,9 +27,9 @@ type Fare struct {
 	Approx bool `json:"approx"` // e.g. journeys that include an express bus
 }
 
-// FareFunc computes the fare of an itinerary for the user's fare type and the
-// itinerary's departure time. ok is false when no fare can be computed. The
-// fares package provides the real one.
+// FareFunc computes an itinerary's fare for the user's fare type at its
+// departure time. ok is false when no fare can be computed. The fares
+// package provides the real one; tests pass small lookup tables.
 type FareFunc func(it Itinerary) (f Fare, ok bool)
 
 // RouteOption is one distinct route on offer, with every option it wins.
@@ -33,66 +41,79 @@ type RouteOption struct {
 	HasFare   bool      `json:"has_fare"`
 }
 
-// RouteOptions picks the best route for each option from routes (each
-// route's latest on-time run, as SearchResult.Routes holds them). Ties go to
-// the later departure. A route that wins several options appears once,
-// labelled with each, in the order of Options. fares may be nil, in which
-// case every route ranks equal on cheapest.
+// RouteOptions picks the best route for each option from routes, each route's
+// latest on-time run (SearchResult.Routes).
+//
+// A route that wins several options appears once, labelled with each, and
+// the result follows the order of Options. fares may be nil, in which case
+// every route ties on cheapest.
 func RouteOptions(routes []Itinerary, fares FareFunc) []RouteOption {
 	if len(routes) == 0 {
 		return nil
 	}
-	cands := make([]RouteOption, len(routes))
-	for i, it := range routes {
-		cands[i] = RouteOption{Itinerary: it, RouteKey: RouteKey(it)}
-		if fares != nil {
-			cands[i].Fare, cands[i].HasFare = fares(it)
-		}
-	}
-
-	// better reports whether a beats b on opt, falling back to later departure
-	// and then route key so the result does not depend on input order.
-	better := func(opt Option, a, b RouteOption) bool {
-		switch opt {
-		case OptCheapest:
-			if a.HasFare != b.HasFare {
-				return a.HasFare
-			}
-			if a.HasFare && a.Fare.Cents != b.Fare.Cents {
-				return a.Fare.Cents < b.Fare.Cents
-			}
-		case OptLeastWalking:
-			if a.Itinerary.WalkDistance != b.Itinerary.WalkDistance {
-				return a.Itinerary.WalkDistance < b.Itinerary.WalkDistance
-			}
-		case OptFewestTransfers:
-			if a.Itinerary.Transfers != b.Itinerary.Transfers {
-				return a.Itinerary.Transfers < b.Itinerary.Transfers
-			}
-		}
-		if !a.Itinerary.Start.Equal(b.Itinerary.Start) {
-			return a.Itinerary.Start.After(b.Itinerary.Start)
-		}
-		return a.RouteKey < b.RouteKey
-	}
+	cands := lo.Map(routes, func(it Itinerary, _ int) RouteOption { return newRouteOption(it, fares) })
 
 	var out []RouteOption
-	index := map[string]int{} // route key -> position in out
 	for _, opt := range Options {
-		win := 0
-		for i := 1; i < len(cands); i++ {
-			if better(opt, cands[i], cands[win]) {
-				win = i
-			}
-		}
-		c := cands[win]
-		if pos, ok := index[c.RouteKey]; ok {
-			out[pos].Labels = append(out[pos].Labels, opt)
-			continue
-		}
-		c.Labels = []Option{opt}
-		index[c.RouteKey] = len(out)
-		out = append(out, c)
+		win := lo.MaxBy(cands, func(a, b RouteOption) bool { return compareFor(opt, a, b) > 0 })
+		out = addLabel(out, win, opt)
 	}
 	return out
+}
+
+func newRouteOption(it Itinerary, fares FareFunc) RouteOption {
+	o := RouteOption{Itinerary: it, RouteKey: RouteKey(it)}
+	if fares != nil {
+		o.Fare, o.HasFare = fares(it)
+	}
+	return o
+}
+
+// addLabel records that win is the best route for opt: as a new entry, or as
+// one more label on its existing entry.
+func addLabel(out []RouteOption, win RouteOption, opt Option) []RouteOption {
+	if _, i, ok := lo.FindIndexOf(out, func(o RouteOption) bool { return o.RouteKey == win.RouteKey }); ok {
+		out[i].Labels = append(out[i].Labels, opt)
+		return out
+	}
+	win.Labels = []Option{opt}
+	return append(out, win)
+}
+
+// compareFor ranks a against b for opt: positive when a is better. Ties on
+// the option go to the later departure, then to route key, so the winner
+// never depends on input order.
+func compareFor(opt Option, a, b RouteOption) int {
+	return cmp.Or(
+		compareOn(opt, a, b),
+		a.Itinerary.Start.Compare(b.Itinerary.Start),
+		cmp.Compare(b.RouteKey, a.RouteKey),
+	)
+}
+
+// compareOn ranks a against b on opt alone: positive when a is better.
+func compareOn(opt Option, a, b RouteOption) int {
+	switch opt {
+	case OptCheapest:
+		return compareFares(a, b)
+	case OptLeastWalking:
+		return cmp.Compare(b.Itinerary.WalkDistance, a.Itinerary.WalkDistance)
+	case OptFewestTransfers:
+		return cmp.Compare(b.Itinerary.Transfers, a.Itinerary.Transfers)
+	default: // OptLeaveLatest: decided by the departure tie-break
+		return 0
+	}
+}
+
+// compareFares prefers the lower fare. A route without a fare ranks below
+// every route with one.
+func compareFares(a, b RouteOption) int {
+	switch {
+	case a.HasFare && b.HasFare:
+		return cmp.Compare(b.Fare.Cents, a.Fare.Cents)
+	case a.HasFare != b.HasFare:
+		return lo.Ternary(a.HasFare, 1, -1)
+	default:
+		return 0
+	}
 }

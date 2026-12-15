@@ -1,0 +1,37 @@
+package core
+
+import (
+	"errors"
+	"time"
+)
+
+var (
+	// ErrArrivalPassed means the arrival time is not in the future. The time
+	// picker can let this through because the clock moves while the user
+	// picks (UC01 6a).
+	ErrArrivalPassed = errors.New("arrival time has passed")
+	// ErrBeyondHorizon means the arrival is not today or tomorrow.
+	ErrBeyondHorizon = errors.New("arrival must be today or tomorrow")
+)
+
+// CheckHorizon is itinerary filter 1, applied before any routing call: the
+// arrival must be in the future and fall today or tomorrow in now's zone.
+//
+// OneMap accepts dates up to a year ahead but answers them with today's
+// timetable, so anything further out would be silently wrong.
+func CheckHorizon(now, arriveBy time.Time) error {
+	if !arriveBy.After(now) {
+		return ErrArrivalPassed
+	}
+	if !arriveBy.Before(startOfDay(now, 2)) {
+		return ErrBeyondHorizon
+	}
+	return nil
+}
+
+// startOfDay returns midnight at the start of the day `days` after t's day,
+// in t's zone.
+func startOfDay(t time.Time, days int) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d+days, 0, 0, 0, 0, t.Location())
+}
