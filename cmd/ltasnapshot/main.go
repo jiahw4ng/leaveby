@@ -4,7 +4,8 @@
 //   - bus_routes.csv: every bus service's stops in order (DataMall API,
 //     BusRoutes)
 //   - stations.csv: every MRT and LRT station code (DataMall static dataset
-//     "Train Station Codes and Chinese Names", a spreadsheet)
+//     "Train Station Codes and Chinese Names", a spreadsheet, plus the open
+//     stations it lacks; see extraStations)
 //
 // Run it when LTA changes bus routes (every few weeks) or a station opens,
 // then review the diff and commit it:

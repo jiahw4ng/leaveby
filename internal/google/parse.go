@@ -128,6 +128,7 @@ func rideLeg(s *routingpb.RouteLegStep, td *routingpb.RouteLegStepTransitDetails
 		RouteShortName: lo.CoalesceOrEmpty(line.GetNameShort(), line.GetName()),
 		From:           stop(sd.GetDepartureStop()),
 		To:             stop(sd.GetArrivalStop()),
+		StopCount:      int(td.GetStopCount()),
 		Start:          sd.GetDepartureTime().AsTime().In(clock.SGT),
 		End:            sd.GetArrivalTime().AsTime().In(clock.SGT),
 		Distance:       float64(s.GetDistanceMeters()),

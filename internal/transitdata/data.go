@@ -7,14 +7,12 @@
 // cmd/ltasnapshot (bus_stops.csv, bus_routes.csv), plus a station table kept
 // by hand (stations.csv). No I/O at runtime.
 //
-// stations.csv is the English columns of LTA's "Train Station Codes and
-// Chinese Names" (DataMall static data, Geospatial; the copy dated 27 Jan
-// 2025, downloaded 16 Dec 2026). Use the zip under datasets/Geospatial/: the
-// one under datasets/PublicTransportRelated/ is an older copy (Jun 2023)
-// without TEL stage 4, Punggol Coast or Hume. A station missing from the
-// table shows up as a train leg whose stations passed disagree with Google's
-// stop count; the tests check this on real legs. Repeated codes are
-// ignored, so hand-added rows are harmless once LTA's file catches up.
+// stations.csv is LTA's "Train Station Codes and Chinese Names" (DataMall
+// static data, Geospatial; the copy dated 27 Jan 2025), plus the open
+// stations it lacks (Circle Line stage 6, CC30-CC34), both written by
+// cmd/ltasnapshot. A station missing from the table shows up as a train leg
+// whose stations passed disagree with Google's stop count; the tests check
+// this on real legs. Repeated codes are ignored.
 package transitdata
 
 import (

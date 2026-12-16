@@ -30,32 +30,35 @@ var (
 // name among the stations of the leg's line. Paya Lebar is CC9 on a CC leg
 // and EW8 on an EW leg.
 //
-// For MRT legs within one line prefix, the stations passed are the ones
-// numbered in between: NE12 to NE17 passes NE13-NE16. That is left out for
-// LRT legs, whose loops make the order ambiguous, and across prefixes (EW4
-// to CG1).
+// The stations passed are the ones numbered in between, within one line
+// prefix: NE12 to NE17 passes NE13-NE16. Code order is not travel order
+// everywhere: the Circle Line loop runs Bayfront (CC34) to Promenade (CC4),
+// and the LRT lines are loops. So the result is kept only when it agrees
+// with the router's stop count; otherwise the stations passed stay unknown.
 //
 // ok is false when either station is unknown or ambiguous; the leg is then
 // left as it was.
 func (d *Data) matchStations(l core.Leg) (core.Leg, bool) {
+	find := d.stationOnLine
 	prefixes, known := linePrefixes[l.RouteShortName]
 	if !known {
-		prefixes = lo.Ternary(l.Mode == core.LegLRT, lrtPrefixes, mrtPrefixes)
+		find, prefixes = d.uniqueStation, lo.Ternary(l.Mode == core.LegLRT, lrtPrefixes, mrtPrefixes)
 	}
-	from, ok1 := d.station(l.From.Name, prefixes)
-	to, ok2 := d.station(l.To.Name, prefixes)
+	from, ok1 := find(l.From.Name, prefixes)
+	to, ok2 := find(l.To.Name, prefixes)
 	if !ok1 || !ok2 {
 		return l, false
 	}
 	l.From.Code, l.To.Code = from.code, to.code
-	if l.Mode == core.LegMRT {
-		l.Intermediate = d.between(from, to)
+	if via := d.between(from, to); l.StopCount > 0 && len(via) == l.StopCount-1 {
+		l.Intermediate = via
 	}
 	return l, true
 }
 
-// station finds the one station named name whose code has one of prefixes.
-func (d *Data) station(name string, prefixes []string) (station, bool) {
+// uniqueStation finds the one station named name with any of prefixes, for
+// a line the router named in a way linePrefixes does not know.
+func (d *Data) uniqueStation(name string, prefixes []string) (station, bool) {
 	cands := lo.Filter(d.stations[normaliseStation(name)], func(s station, _ int) bool {
 		return slices.Contains(prefixes, s.prefix)
 	})
@@ -63,6 +66,20 @@ func (d *Data) station(name string, prefixes []string) (station, bool) {
 		return station{}, false
 	}
 	return cands[0], true
+}
+
+// stationOnLine finds the station named name with the first of a known
+// line's prefixes that has one: on a CC leg, Bayfront is CC34 rather than
+// CE1, its old code. Two such stations with the same prefix are ambiguous.
+func (d *Data) stationOnLine(name string, prefixes []string) (station, bool) {
+	named := d.stations[normaliseStation(name)]
+	for _, p := range prefixes {
+		cands := lo.Filter(named, func(s station, _ int) bool { return s.prefix == p })
+		if len(cands) > 0 {
+			return cands[0], len(cands) == 1
+		}
+	}
+	return station{}, false
 }
 
 // between returns the stations strictly between from and to on their line,

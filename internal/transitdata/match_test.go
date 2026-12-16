@@ -48,9 +48,23 @@ func TestEnrich_StationsPassedMatchGoogle(t *testing.T) {
 		{"CC", "Bartley", "Serangoon", 1},
 	}
 	for _, c := range cases {
-		got := enrichLeg(d, core.Leg{Mode: core.LegMRT, RouteShortName: c.line, From: core.Stop{Name: c.from}, To: core.Stop{Name: c.to}})
+		got := enrichLeg(d, core.Leg{Mode: core.LegMRT, RouteShortName: c.line, From: core.Stop{Name: c.from}, To: core.Stop{Name: c.to}, StopCount: c.stopCount})
 		require.Len(t, got.Intermediate, c.stopCount-1, "%s %s > %s", c.line, c.from, c.to)
 	}
+}
+
+// Code order is not travel order on loops: Bayfront (CC34) to Promenade
+// (CC4) is one stop. A list that disagrees with the stop count is dropped
+// rather than reporting 29 stations passed.
+func TestEnrich_StationsPassedDroppedWhenCountDisagrees(t *testing.T) {
+	d := load(t)
+	got := enrichLeg(d, core.Leg{Mode: core.LegMRT, RouteShortName: "CC", From: core.Stop{Name: "Bayfront"}, To: core.Stop{Name: "Promenade"}, StopCount: 1})
+	require.Equal(t, "CC34", got.From.Code, "not CE1, its old code")
+	require.Equal(t, "CC4", got.To.Code)
+	require.Empty(t, got.Intermediate)
+
+	got = enrichLeg(d, core.Leg{Mode: core.LegMRT, RouteShortName: "NE", From: core.Stop{Name: "Serangoon"}, To: core.Stop{Name: "Punggol"}})
+	require.Empty(t, got.Intermediate, "no stop count, nothing to check against")
 }
 
 // Bus legs from Google answers on 16 Dec 2026, with the stop counts Google
@@ -112,11 +126,18 @@ func TestEnrich_Stations(t *testing.T) {
 		{core.LegMRT, "NE", "Punggol", "Punggol Coast", "NE17", "NE18", nil},
 		{core.LegMRT, "TE", "Gardens by the Bay", "Bayshore", "TE22", "TE29", []string{"TE23", "TE24", "TE25", "TE26", "TE27", "TE28"}},
 		{core.LegLRT, "PG", "Punggol", "Teck Lee", "PTC", "PW2", nil},
+		// Circle Line stage 6 (2026): Google's HarbourFront to Bayfront, 5 stops.
+		{core.LegMRT, "CC", "HarbourFront", "Bayfront", "CC29", "CC34", []string{"CC30", "CC31", "CC32", "CC33"}},
+		{core.LegMRT, "CC", "Marina Bay", "Promenade", "CC33", "CC4", nil},
 		{core.LegLRT, "PG", "Punggol", "Oasis", "PTC", "PE6", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.line+" "+c.from+">"+c.to, func(t *testing.T) {
-			got := enrichLeg(d, core.Leg{Mode: c.mode, RouteShortName: c.line, From: core.Stop{Name: c.from}, To: core.Stop{Name: c.to}})
+			l := core.Leg{Mode: c.mode, RouteShortName: c.line, From: core.Stop{Name: c.from}, To: core.Stop{Name: c.to}}
+			if c.wantVia != nil {
+				l.StopCount = len(c.wantVia) + 1
+			}
+			got := enrichLeg(d, l)
 			require.Equal(t, c.wantFrom, got.From.Code)
 			require.Equal(t, c.wantTo, got.To.Code)
 			if c.wantVia != nil {

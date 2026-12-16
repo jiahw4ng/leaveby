@@ -29,6 +29,20 @@ var stationHeader = []string{"stn_code", "mrt_station_english", "mrt_station_chi
 
 type station struct{ code, name, line string }
 
+// extraStations are open stations LTA's file (27 Jan 2025) lacks: Circle
+// Line stage 6, which closed the loop in 2026. Codes and names are OneMap's
+// (16 Dec 2026); Google routes HarbourFront to Bayfront through them in 5
+// stops. LTA's file still lists Marina Bay and Bayfront as CE2 and CE1, so
+// those rows stay too, and on a CC leg the matcher prefers the CC codes.
+// When LTA's file lists an extra itself, the run says so and it can go.
+var extraStations = []station{
+	{"CC30", "Keppel", "Circle Line"},
+	{"CC31", "Cantonment", "Circle Line"},
+	{"CC32", "Prince Edward Road", "Circle Line"},
+	{"CC33", "Marina Bay", "Circle Line"},
+	{"CC34", "Bayfront", "Circle Line"},
+}
+
 // snapshotStations downloads the spreadsheet and writes its code, English
 // name and line columns, in LTA's order.
 func snapshotStations(ctx context.Context) error {
@@ -44,9 +58,26 @@ func snapshotStations(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stations = withExtras(stations)
 	return writeCSV("stations.csv", []string{"code", "name", "line"}, stations, minStations, func(s station) []string {
 		return []string{s.code, s.name, s.line}
 	})
+}
+
+// withExtras appends the extra stations LTA's file does not list yet.
+func withExtras(stations []station) []station {
+	listed := map[string]bool{}
+	for _, s := range stations {
+		listed[s.code] = true
+	}
+	for _, s := range extraStations {
+		if listed[s.code] {
+			fmt.Printf("stations: LTA's file now lists %s %s; remove it from extraStations\n", s.code, s.name)
+			continue
+		}
+		stations = append(stations, s)
+	}
+	return stations
 }
 
 func parseStations(raw []byte) ([]station, error) {

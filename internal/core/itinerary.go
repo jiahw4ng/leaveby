@@ -41,10 +41,14 @@ type Leg struct {
 	To             Stop   `json:"to"`
 	// Intermediate lists the stops passed without alighting. The train
 	// disruption check matches affected stations against them.
-	Intermediate []Stop    `json:"intermediate,omitempty"`
-	Start        time.Time `json:"start"`
-	End          time.Time `json:"end"`
-	Distance     float64   `json:"distance"` // metres
+	Intermediate []Stop `json:"intermediate,omitempty"`
+	// StopCount is how many stops the ride calls at after boarding, the
+	// alighting stop included, as the router reports it; 0 if unknown. It
+	// checks Intermediate, which must hold StopCount-1 stops.
+	StopCount int       `json:"stop_count,omitempty"`
+	Start     time.Time `json:"start"`
+	End       time.Time `json:"end"`
+	Distance  float64   `json:"distance"` // metres
 }
 
 // Itinerary is one way to make the trip.
