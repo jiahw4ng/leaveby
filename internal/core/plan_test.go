@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
 	"github.com/jiahw4ng/leaveby/internal/core/coretest"
 )
@@ -116,7 +117,16 @@ func TestSafeDeparture(t *testing.T) {
 		require.True(t, ok)
 		require.Equal(t, at(t, "11:43:54"), it.Start)
 		require.Equal(t, at(t, "12:24:14"), it.End)
-		require.Equal(t, arriveByCall(at(t, "12:35")), calls(r)[0])
+		require.Equal(t, []call{arriveByCall(at(t, "12:35"))}, calls(r), "one request, no refine")
+	})
+
+	t.Run("routing down", func(t *testing.T) {
+		r, pl, res := search(t)
+		r.FailAll()
+		p := core.DefaultPrefs()
+		p.BufferMin = 25
+		_, _, err := pl.SafeDeparture(ctx, res, r146.Key(), home, dest, p)
+		require.ErrorIs(t, err, core.ErrRoutingUnavailable)
 	})
 
 	t.Run("chosen route absent falls back to leave latest", func(t *testing.T) {
@@ -143,7 +153,7 @@ func TestFallback(t *testing.T) {
 
 	t.Run("next option and minutes late", func(t *testing.T) {
 		pl := planner(coretest.NewRouter(r158, r146, rCC), at(t, "11:30"))
-		got, err := pl.Fallback(ctx, home, dest, core.MissedDepartAt(at(t, "12:14:32")), at(t, "13:00"), core.DefaultPrefs())
+		got, err := pl.Fallback(ctx, core.SearchResult{}, home, dest, core.MissedDepartAt(at(t, "12:14:32")), at(t, "13:00"), core.DefaultPrefs())
 		require.NoError(t, err)
 		require.True(t, got.Found)
 		// 146 leaving 12:19:54 arrives 13:00:14; 158's next run arrives 13:10:14;
@@ -157,15 +167,57 @@ func TestFallback(t *testing.T) {
 		last.Last = on(t, 16, "23:30")
 		walk := coretest.Route{WalkTo: 83 * time.Minute, Walk: 6900} // the only answer at 2 AM
 		pl := planner(coretest.NewRouter(last, walk), on(t, 17, "01:00"))
-		got, err := pl.Fallback(ctx, home, dest, on(t, 17, "01:30"), on(t, 17, "02:00"), core.DefaultPrefs())
+		got, err := pl.Fallback(ctx, core.SearchResult{}, home, dest, on(t, 17, "01:30"), on(t, 17, "02:00"), core.DefaultPrefs())
 		require.NoError(t, err)
 		require.False(t, got.Found, "only ride-hailing remains")
+	})
+
+	t.Run("leave-latest route reuses the refine's answer", func(t *testing.T) {
+		r := coretest.NewRouter(r158, r146, rCC)
+		pl := planner(r, at(t, "11:30"))
+		s, err := pl.LatestDeparture(ctx, home, dest, at(t, "13:00"), core.DefaultPrefs())
+		require.NoError(t, err)
+		latest := s.Routes[0]
+		require.Equal(t, at(t, "12:14:32"), latest.Start)
+		searched := len(r.Calls())
+
+		got, err := pl.Fallback(ctx, s, home, dest, core.MissedDepartAt(latest.Start), s.ArriveBy, core.DefaultPrefs())
+		require.NoError(t, err)
+		require.Len(t, r.Calls(), searched, "the refine already asked about 12:15:32")
+		require.Equal(t, r146.Key(), core.RouteKey(got.Itinerary), "same answer as asking again")
+		require.Equal(t, 14*time.Second, got.Late)
+	})
+
+	t.Run("another route asks the router", func(t *testing.T) {
+		r := coretest.NewRouter(r158, r146, rCC)
+		pl := planner(r, at(t, "11:30"))
+		s, err := pl.LatestDeparture(ctx, home, dest, at(t, "13:00"), core.DefaultPrefs())
+		require.NoError(t, err)
+		searched := len(r.Calls())
+
+		_, err = pl.Fallback(ctx, s, home, dest, core.MissedDepartAt(at(t, "12:07:54")), s.ArriveBy, core.DefaultPrefs())
+		require.NoError(t, err)
+		require.Equal(t, []call{departAtCall(at(t, "12:08:54"))}, calls(r)[searched:])
+	})
+
+	t.Run("reused answer drops runs that left since", func(t *testing.T) {
+		r := coretest.NewRouter(r158, r146, rCC)
+		clk := clock.NewFake(at(t, "11:30"))
+		pl := core.Planner{Router: r, Clock: clk}
+		s, err := pl.LatestDeparture(ctx, home, dest, at(t, "13:00"), core.DefaultPrefs())
+		require.NoError(t, err)
+
+		clk.Set(at(t, "12:20"))
+		got, err := pl.Fallback(ctx, s, home, dest, core.MissedDepartAt(at(t, "12:14:32")), s.ArriveBy, core.DefaultPrefs())
+		require.NoError(t, err)
+		require.True(t, got.Found)
+		require.False(t, got.Itinerary.Start.Before(at(t, "12:20")), "146 at 12:19:54 has left")
 	})
 
 	t.Run("routing down", func(t *testing.T) {
 		r := coretest.NewRouter(r158)
 		r.FailAll()
-		_, err := planner(r, at(t, "11:30")).Fallback(ctx, home, dest, at(t, "12:15"), at(t, "13:00"), core.DefaultPrefs())
+		_, err := planner(r, at(t, "11:30")).Fallback(ctx, core.SearchResult{}, home, dest, at(t, "12:15"), at(t, "13:00"), core.DefaultPrefs())
 		require.ErrorIs(t, err, core.ErrRoutingUnavailable)
 	})
 }

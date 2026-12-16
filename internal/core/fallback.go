@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/samber/lo"
 )
 
 // MissedDepartAt is when UC04 looks for the next option: 1 minute after the
@@ -24,12 +26,19 @@ type FallbackResult struct {
 }
 
 // Fallback finds the earliest-arriving itinerary departing at departAt that
-// passes the user's filters, and how late it arrives (design: Fallback). It
-// costs one routing request.
-func (pl Planner) Fallback(ctx context.Context, from, to LatLng, departAt, arriveBy time.Time, p Prefs) (FallbackResult, error) {
+// passes the user's filters, and how late it arrives (design: Fallback).
+//
+// s is the search the latest departure came from, or a zero SearchResult if
+// there is none (a recheck). If s already asked this question, its answer is
+// reused and no request is made: the search's refine asks it for the
+// leave-latest route. Otherwise Fallback costs one routing request.
+func (pl Planner) Fallback(ctx context.Context, s SearchResult, from, to LatLng, departAt, arriveBy time.Time, p Prefs) (FallbackResult, error) {
 	t := newTrip(from, to, p)
-	res := pl.fetch(ctx, t, t.departAt(departAt))
-	if res.err != nil {
+	q := t.departAt(departAt)
+	var res fetchResult
+	if a, ok := lo.Find(s.Answers, func(a Answer) bool { return sameQuery(a.Query, q) }); ok {
+		res = pl.sortAnswer(t, a)
+	} else if res = pl.fetch(ctx, t, q); res.err != nil {
 		return FallbackResult{}, fmt.Errorf("%w: %w", ErrRoutingUnavailable, res.err)
 	}
 	it, ok := earliestArrival(res.itineraries)

@@ -12,8 +12,9 @@ import (
 // linePrefixes maps a router's line name to the station code prefixes the
 // line's stations can have. Google names MRT lines by their codes; the
 // Changi Airport branch (CG) is ridden as part of the EW line, and the
-// Circle Line extension (CE) as part of the CC line. The LRT lines are
-// named PG (Punggol), SK (Sengkang) and BP (Bukit Panjang).
+// Circle Line extension (CE) as part of the CC line. The LRT systems are
+// named BP (Bukit Panjang), SK (Sengkang) and PG (Punggol), each covering
+// its loops (checked on live answers, 16 Dec 2026).
 var linePrefixes = map[string][]string{
 	"NS": {"NS"}, "EW": {"EW", "CG"}, "CG": {"CG", "EW"}, "NE": {"NE"},
 	"CC": {"CC", "CE"}, "CE": {"CE", "CC"}, "DT": {"DT"}, "TE": {"TE"},

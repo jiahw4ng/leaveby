@@ -20,6 +20,10 @@ type SearchResult struct {
 	// has on but walked further than their maximum. Plan offers its on-time
 	// runs, with a warning, when Routes is empty (PlanWalkExceeds).
 	OverWalk []Itinerary
+	// Answers holds each routing request the search made and its answer, in
+	// order. Fallback reuses one that asked its question. Like the options,
+	// they are Google results: keep them only while the user is choosing.
+	Answers []Answer
 }
 
 // LatestDeparture finds the latest on-time run of each route from `from` to
@@ -68,5 +72,6 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 		Routes:   latestPerRoute(f.usable, arriveBy),
 		Pool:     f.usable,
 		OverWalk: f.overWalk,
+		Answers:  f.answers,
 	}, nil
 }

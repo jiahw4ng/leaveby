@@ -29,6 +29,10 @@ const (
 // latest and refine asks again; otherwise it stops. A failed request also
 // stops it, keeping what the search already found.
 //
+// The last refine request asks about departures a minute after the latest
+// departure that stands, which is UC04's question for the leave-latest
+// route, so Fallback reuses its answer (see SearchResult.Answers).
+//
 // The overall latest departure is refined: the "leave latest" option. When
 // nothing within the walking limit is on time, the latest over-walk run is
 // refined instead, since Plan will offer those (PlanWalkExceeds).
@@ -54,17 +58,22 @@ func (pl Planner) refine(ctx context.Context, t trip, arriveBy time.Time, f foun
 type found struct {
 	usable   []Itinerary // passing filters 2-4
 	overWalk []Itinerary // failing only on walking distance
+	answers  []Answer    // every successful request, in order
 }
 
 func foundIn(r fetchResult) found {
-	return found{usable: dedupe(r.itineraries), overWalk: dedupe(r.overWalk)}
+	return found{}.add(r)
 }
 
 // add merges one more request's itineraries. A failed request adds nothing.
 func (f found) add(r fetchResult) found {
+	if r.err != nil {
+		return f
+	}
 	return found{
 		usable:   dedupe(slices.Concat(f.usable, r.itineraries)),
 		overWalk: dedupe(slices.Concat(f.overWalk, r.overWalk)),
+		answers:  append(slices.Clip(f.answers), r.answer),
 	}
 }
 

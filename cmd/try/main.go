@@ -180,7 +180,7 @@ func run() error {
 		fmt.Printf("  safe departure: leave %s, arrive %s  %s\n", hhmmss(safe.Start), hhmmss(safe.End), describe(safe))
 	}
 
-	fb, err := pl.Fallback(ctx, start.LatLng, end.LatLng, core.MissedDepartAt(chosen.Start), arriveBy, p)
+	fb, err := pl.Fallback(ctx, res.Search, start.LatLng, end.LatLng, core.MissedDepartAt(chosen.Start), arriveBy, p)
 	switch {
 	case err != nil:
 		fmt.Println("  if missed: error:", err)

@@ -35,7 +35,7 @@ build: ## Build all packages
 check: fmt-check lint test-race ## Everything CI would run
 
 # Example: make try FROM="Bartley MRT" TO="Oasis LRT" ARRIVE=13:00 ARGS=-tomorrow
-try: ## Run the planner against live OneMap
+try: ## Run the planner against live Google routing (OneMap for place search)
 	go run ./cmd/try -from "$(FROM)" -to "$(TO)" -arrive "$(ARRIVE)" $(ARGS)
 
 lta-data: ## Refresh LTA bus stops, bus routes and station codes (needs LTA_ACCOUNT_KEY)

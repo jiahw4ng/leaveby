@@ -194,7 +194,7 @@ From each route key's latest on-time run, core picks:
 | Least walking | Lowest `walkDistance` |
 | Fewest transfers | Fewest `transfers` |
 
-Ties go to the later departure. A route that wins several options is shown once, labelled with each. Every route shows its latest departure, walking distance, transfers and fare. The route the user picks becomes the trip's itinerary and route key.
+Ties go to the later departure. A route that wins several options is shown once, labelled with each. Every route shows its latest departure, walking distance, transfers and fare. The route the user picks becomes the trip's route: its route key and the derived times in Storing trips.
 
 ### Itinerary filters
 
@@ -248,11 +248,19 @@ Bus Arrival, the route key and the train disruption check all need LTA codes, wh
 
 ### Safe departure
 
-The safe departure is the chosen route's latest on-time run for the arrival time minus the user's buffer. The pool usually already contains it. If not, run the search for that earlier arrival time and take the chosen route's run, or the leave-latest option if the chosen route is absent. Do not subtract the buffer from the latest departure, because public transport runs at fixed times.
+The safe departure is the chosen route's latest on-time run for the arrival time minus the user's buffer. Do not subtract the buffer from the latest departure, because public transport runs at fixed times.
+
+- **From the pool:** with a small buffer the search's pool often holds that run already, since Google's arrive-by answer includes a few earlier runs. On Bugis to Senja by 18:00 it did for a 10-minute buffer, not for 30.
+- **Otherwise one arrive-by request** for the arrival time minus the buffer, with no from-now or refine requests. Take the chosen route's latest on-time run from it and the pool, or the leave-latest route if the chosen one is absent. A run Google leaves out only makes the safe departure earlier, which is the safe side.
+- **None:** if the buffered arrival time has passed, there is no safe departure.
+
+So `/plan` costs 2 requests with a small buffer and 3 with a large one. At most it is 12: 5 for the search, 5 for an all-modes search (7b), 1 for the safe departure and 1 for a fallback that cannot reuse the refine.
 
 ### Fallback (UC04)
 
 Request itineraries departing 1 minute after the latest departure, or from now during a recheck (UC03 extension \*d). Take the earliest-arriving one that passes the filters and report how many minutes after the arrival time it arrives. If none exists, report that only ride-hailing remains.
+
+For the leave-latest route this is the question the search's last refine request already asked, so while the user is still in `/plan` its answer is reused and the fallback costs no request. The search keeps each request with its answer for this, only as long as the route options. Runs that have left since are dropped from a reused answer. Any other route, or a fallback during a recheck, costs one request.
 
 ### Fares
 
@@ -276,18 +284,18 @@ Google returns no fare in Singapore (`transitFare` is empty), so core computes f
 
 A recheck is cheap by default and only becomes a full re-route when the plan breaks.
 
-- **Cheap recheck:** keep the planned itinerary. If its first transit leg is a bus, fetch Bus Arrival v3 for that stop and service, and compare the ETAs with the boarding deadline below. Then run the train disruption check.
-- **Boarding deadline:** the latest time the user can board the planned bus and keep the planned connections. It is the planned boarding time plus the planned wait at the next boarding: the next transit leg's start, minus the bus's arrival there and any walk between. If the bus is the last transit leg, use the slack before the arrival time instead.
+- **Cheap recheck:** uses only what the trip stores (see Storing trips) and LTA, never Google. If the route key's first transit leg is a bus, fetch Bus Arrival v3 for that stop and service, and compare the ETAs with the stored boarding deadline. Then run the train disruption check on the stored stations.
+- **Boarding deadline:** the latest time the user can board the planned bus and keep the planned connections, worked out once when the trip is saved. It is the planned boarding time plus the planned wait at the next boarding: the next transit leg's start, minus the bus's arrival there and any walk between. If the bus is the last transit leg, use the slack before the arrival time instead.
 
 | Live ETAs vs boarding deadline | Meaning | Outcome |
 | --- | --- | --- |
-| At least one ETA at or before the deadline, and at least one after it | Live data covers the deadline | New latest departure = latest ETA at or before the deadline, minus the walk to the stop |
+| At least one ETA at or before the deadline, and at least one after it | Live data covers the deadline | New latest departure = latest ETA at or before the deadline, minus the walk to the stop (stored) |
 | Every ETA after the deadline | No bus arrives in time | Full re-route |
 | Every ETA at or before the deadline, or no data | Live data does not reach the deadline yet | Keep the scheduled latest departure; messages not live |
 
 - **Live flag:** an ETA with `Monitored` 0 comes from the schedule, and messages built from it are marked as not live.
 - **Full re-route:** run the latest-departure search again from now, drop itineraries affected by the disruption that triggered it, and take the leave-latest option.
-- **First leg by train:** DataMall has no live train arrival API, and its GTFS Realtime trip updates only cover disruptions. So use the scheduled itinerary and rely on the disruption check.
+- **First leg by train:** DataMall has no live train arrival API, and its GTFS Realtime trip updates only cover disruptions. So keep the stored latest departure and rely on the disruption check.
 - **No bus data:** Bus Arrival returns no data at all when a service is not running. Treat that as no live ETA, not as an error.
 
 The recheck returns one of: unchanged, moved later, moved earlier by less than 2 minutes, moved earlier by 2 minutes or more, re-routed, or no on-time option. The jobs package maps each outcome to a message, as in UC03.
@@ -299,8 +307,8 @@ Train Service Alerts reports major disruptions as `Status` 2, with one `Affected
 A trip is affected when all three hold:
 
 1. `Status` is 2.
-2. An `AffectedSegments` entry's `Line` maps to the line of a rail leg on the itinerary, using the table below.
-3. That entry's `Stations` list shares at least one station code with the leg's boarding, alighting or passed stations. When the stations passed are unknown (see Stop and station codes), any affected station on the leg's line counts, which can re-route unnecessarily but never misses a disruption.
+2. An `AffectedSegments` entry's `Line` maps to the line of a rail leg on the trip's route, using the table below.
+3. That entry's `Stations` list shares at least one station code with the leg's boarding, alighting or passed stations (stored with the trip). When the stations passed are unknown (see Stop and station codes), any affected station on the leg's line counts, which can re-route unnecessarily but never misses a disruption.
 
 Before matching, alert station codes `CE1` and `CE2` are mapped to `CC34` (Bayfront) and `CC33` (Marina Bay). LTA's Train Station Codes file still lists the old Circle Line Extension codes, while leg stops use CC34 and CC33, so an alert in either form matches.
 
@@ -318,13 +326,13 @@ Before matching, alert station codes `CE1` and `CE2` are mapped to `CC34` (Bayfr
 | SK | STL |
 | PG | PTL |
 
-`PG` was seen in tests; `BP` and `SK` for the Bukit Panjang and Sengkang LRT are assumed by analogy and need checking against a live answer.
+Google names the three LRT systems `BP` (Bukit Panjang), `SK` (Sengkang) and `PG` (Punggol), as checked on live answers.
 
 Station Crowd Density uses different codes for the same LRT lines (SLRT, PLRT), so the mapping comes from Train Service Alerts only.
 
 ## Data model
 
-Six app tables: users, places, trips, trip checks, conversations and API tokens. river creates its own job tables in the same database.
+Six app tables: users, places, trips, trip checks, conversations and API tokens. No Google route results are stored (see Storing trips). river creates its own job tables in the same database.
 
 `users` and `places` reference each other, so `users` is created first without its home foreign key, which is added with `ALTER TABLE` once `places` exists.
 
@@ -367,10 +375,12 @@ CREATE TABLE trips (
     origin_place_id    bigint NOT NULL REFERENCES places(id),
     dest_place_id      bigint NOT NULL REFERENCES places(id),
     arrive_by          timestamptz NOT NULL,
-    itinerary          jsonb NOT NULL,      -- chosen itinerary; see Storing routes
-    route_key          text NOT NULL,       -- see Route key
+    route_key          text NOT NULL,       -- see Route key; the chosen route
     latest_departure   timestamptz NOT NULL,
     safe_departure     timestamptz,
+    first_board_at     timestamptz NOT NULL, -- planned boarding of the first bus or train
+    board_deadline     timestamptz,         -- first leg by bus only; see Rechecks
+    rail_stations      text[] NOT NULL DEFAULT '{}', -- LTA codes ridden through, for the disruption check
     alert_at           timestamptz NOT NULL,
     alert_message_id   bigint,              -- Telegram message to edit
     alert_sent_at      timestamptz,
@@ -419,7 +429,14 @@ Notes:
 - **trips.status:** `scheduled` while alerts are active. It becomes `on_the_way`, `cancelled` or `missed` from the user's buttons, and `expired` once the latest departure passes. Past trips are kept.
 - **trip\_checks:** one row per recheck. This records how the latest departure moved, which supports the accuracy measurement for the portfolio write-up.
 - **conversations:** holds the user's place in a multi-step flow, including place candidates from UC07 and route options from UC01, so a restart mid-conversation loses nothing.
-- **Storing routes:** see Google's terms below. What `trips.itinerary` and `conversations.data` may hold is an open question.
+- **Storing trips:** Google's terms forbid storing route results (see Google pricing, quotas and terms), so a trip keeps no itinerary. It keeps:
+  - **the route key**, made of LTA codes, service numbers and line names: public facts, not Google content;
+  - **times we worked out** from the chosen run: latest and safe departure, planned first boarding, and the boarding deadline. The walk to the first stop is `first_board_at` minus `latest_departure`;
+  - **`rail_stations`**: the LTA station codes the route boards, alights at or passes on MRT and LRT legs;
+  - **the places**, through `origin_place_id` and `dest_place_id`. Their coordinates come from OneMap or the user's shared location, not Google, so the 30-day limit does not apply.
+
+  Rechecks use only these and LTA. Where the full route is shown again (`/trip`, the alert's leg summary), the bot plans the trip again from the places and `arrive_by`, about 2 Google requests, and shows the run whose route key matches. If none matches, it shows the stored times and route key's lines and services only. A full re-route replaces all of these values.
+- **conversations.data and route options:** the options shown by `/plan` are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
 - **api\_tokens:** one row per external API that issues expiring tokens; for now only OneMap, for reverse geocode. A restart reuses a stored token that is still valid instead of fetching a new one.
 
 ## Rechecks and alerts
@@ -444,7 +461,7 @@ Each run reads `users.lead_minutes` to compute the alert time, so a change in `/
 | Moved earlier by 2 minutes or more | Send an update with sound, or send the alert now if its new time has passed |
 | Re-routed after disruption | Send the new route and latest departure |
 | No on-time option | Send one fallback message with the next option, how late it arrives and a ride-hailing suggestion, then stop |
-| Live data unavailable | Use the scheduled itinerary and mark messages as not live |
+| Live data unavailable | Keep the stored times and mark messages as not live |
 
 The job records `alert_sent_at`, `leave_now_sent_at` and `fallback_sent_at` straight after each send, and checks them before sending. Telegram sits outside the database transaction, so a crash between sending and recording can resend one message on retry. That is preferred over the opposite order, which could lose an alert.
 
@@ -525,7 +542,7 @@ Every handler checks that the trip belongs to the user who tapped it.
 ### Messages
 
 - **Route options:** each distinct route with the options it wins, its latest departure, walking distance, transfers and fare, and an `opt:` button.
-- **Alert:** destination, latest departure, safe departure, ETA of the first bus or train, and the trip buttons. Times not yet covered by live data are marked as estimates. Its message ID is saved so later changes can edit it.
+- **Alert:** destination, latest departure, safe departure, ETA of the first bus or train (live from Bus Arrival, or the stored planned boarding), the lines and services from the route key, and the trip buttons. Times not yet covered by live data are marked as estimates. Its message ID is saved so later changes can edit it.
 - **Silent edits:** small changes edit the alert's text in place, with no new notification.
 - **Updates, leave now and fallback:** sent as new messages with sound.
 
@@ -561,7 +578,7 @@ Every handler checks that the trip belongs to the user who tapped it.
 - **Quotas set on the project:** ComputeRoutes 300 a day and 60 a minute; Route Matrix 0. A quota error (429) is not retried, and the user is told routing is unavailable.
 - **Attribution:** every message showing a Google route ends with "Routes: Google Maps".
 - **No other map:** Google results must not be shown on a non-Google map. The bot shows none.
-- **No caching:** results must not be stored, except latitude and longitude for up to 30 days. The route key, LTA codes and our own derived values are ours. What a stored trip may keep is an open question.
+- **No caching:** results must not be stored, except latitude and longitude for up to 30 days. Trips store only the route key, LTA codes and times we worked out (see Storing trips).
 - **No text-to-speech** of the results.
 
 ### Findings from OneMap tests (15 Dec 2026)
@@ -620,7 +637,7 @@ Routing moved from OneMap to Google Routes API (`computeRoutes`, `travelMode: TR
 | Alternatives | `computeAlternativeRoutes` returns up to 6 itineraries, not 3. They mix different routes and the same route at different times, in no particular order | Pool them as before; the earlier runs often already cover the safe departure |
 | Timetable | Times differ from OneMap's by a few minutes (Bartley 12:22:34 vs 12:27:02; Serangoon 14:41:45 vs 14:44:30). By Google's own data the next run is late | Google's times are the source; no comparison with OneMap |
 | Walking | Google suggests routes with long walks (1.8–2.3 km on NUS → Aviation Park) | Our walk filter and the walk-exceeds plan result stay |
-| Leg modes | MRT is `SUBWAY`, LRT is `TRAM`, bus is `BUS`. `nameShort` is the line code (`NE`, `CC`, `EW`, `DT`, `NS`) or the bus service (`975`). The Punggol LRT is `PG` (OneMap said `PE`) | Map to core's own leg modes; LRT line codes come from station names |
+| Leg modes | MRT is `SUBWAY`, LRT is `TRAM`, bus is `BUS`. `nameShort` is the line code (`NE`, `CC`, `EW`, `DT`, `NS`) or the bus service (`975`). The LRT systems are `BP`, `SK` and `PG` (OneMap said `PE`/`SW` and so on, by loop) | Map to core's own leg modes; LRT station codes come from station names |
 | Stops | Only `name` and a location; no stop codes or intermediate stops (`stopCount` only). Station names are plain ("Serangoon", "Bukit Panjang"). Bus stop names are LTA's descriptions, which matched for 18 of 19 stops; the exception is "Punggol Interchange" vs LTA's "Punggol Int" | Codes come from LTA data |
 | Stop locations | Usually within 5 m of LTA's bus stop, but up to 167 m (Tanah Merah Stn Exit 2 → 85091, with another stop 169 m away). The stop across the road is often 27–75 m away | Match among the stops the service calls at (LTA BusRoutes), by name first, then by distance, never by distance alone |
 | Times | Transit steps give UTC departure and arrival times. Walk steps give only `staticDuration`. Leave = first departure − walks before it; arrive = last arrival + walks after it. The leg's `duration` matches this; the route's `duration` was 12 min longer on every Sungei Gedong route, unexplained | Derive times from the steps; ignore the route `duration` |
@@ -638,9 +655,9 @@ Routing moved from OneMap to Google Routes API (`computeRoutes`, `travelMode: TR
 | --- | --- |
 | Google routing down or over quota during `/plan` (the first request fails) | Tell the user to try again later (UC01 extension 7c) |
 | A later request of a search fails (from-now or refine) | Keep what the earlier requests found |
-| Google routing down during a full re-route | Keep the current itinerary, mark messages as not live |
+| Google routing down during a full re-route | Keep the stored route and times, mark messages as not live |
 | OneMap search down | Tell the user to try again later, or to share a location |
-| LTA DataMall down during a recheck | Use the scheduled itinerary, mark messages as not live (UC03 extension \*e) |
+| LTA DataMall down during a recheck | Keep the stored times, mark messages as not live (UC03 extension \*e) |
 | Telegram send fails | river retries the job; sent-at timestamps prevent most duplicates |
 
 ## Testing strategy
@@ -708,6 +725,7 @@ Secrets live in `.env`, which is git-ignored. Logs are structured JSON via `log/
 
 ## Decisions on earlier open questions
 
+- **Storing trips:** no Google itinerary is stored; a trip keeps its route key, the times we worked out and its places, and is planned again when the full route is shown (see Storing trips). Decided 16 Dec 2026.
 - **Routing provider:** Google Routes API, from 16 Dec 2026. OneMap never returned routes with more than 2 transfers and ignored `arriveBy`, `maxTransfers` and `maxWalkDistance`. OneMap stays for place search and reverse geocode; OneMap routing was deleted, with no fallback router.
 - **Fares:** computed from the data.gov.sg tables (see Fares), rather than dropping the cheapest option.
 - **Transfer stops:** cheap rechecks do not check live arrivals for a second bus leg.
@@ -725,8 +743,6 @@ Secrets live in `.env`, which is git-ignored. Logs are structured JSON via `log/
 ## Open questions
 
 - [ ] What is the exact fare rule for a journey that includes an express bus? The MVP uses the express table for the whole journey and marks the fare as approximate. --> just approx
-- [ ] What may a stored trip keep under Google's no-caching term? Option: store only our own data (route key with LTA codes, the planned latest and safe departure, and coordinates for up to 30 days), and re-plan when the full itinerary is needed again (`/trip`, full re-routes). Each re-plan costs about 2 requests. Needs checking against the terms.
-- [ ] Does Google name the Bukit Panjang and Sengkang LRT `BP` and `SK`?
 
 ## Future improvements
 
