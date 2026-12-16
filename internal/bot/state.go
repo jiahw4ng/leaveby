@@ -1,0 +1,86 @@
+package bot
+
+import (
+	"time"
+
+	"github.com/jiahw4ng/leaveby/internal/core"
+)
+
+// Conversation is a user's place in a multi-step flow (design: Conversation
+// state). A new command replaces it; finishing or cancelling a flow deletes
+// it.
+type Conversation struct {
+	Flow string `json:"flow"` // flowHome or flowPlan
+	Step string `json:"step"`
+	// PromptID is the message whose buttons answer the current step, or 0.
+	// Taps on any other message's buttons are stale and ignored.
+	PromptID int       `json:"prompt_id,omitempty"`
+	Place    placeData `json:"place"`
+	Plan     planData  `json:"plan"`
+}
+
+// Flows.
+const (
+	flowHome = "set_home"  // /start and /home (UC08)
+	flowPlan = "plan_trip" // /plan (UC01, UC04), with UC08 first if there is no home
+)
+
+// Steps.
+const (
+	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
+	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
+	stepPlaceConfirm = "place_confirm" // one place shown, Yes or No (UC07 3)
+	stepDay          = "day"           // arrival day picker
+	stepHour         = "hour"          // arrival hour picker
+	stepMinute       = "minute"        // arrival minute picker
+	stepRelax        = "relax"         // offer routes outside the user's filters, Yes or No (UC01 7b)
+	stepOptions      = "options"       // route options shown (UC01 8)
+	stepRoute        = "route"         // chosen route shown, with the UC04 button
+)
+
+// What a place being resolved is for.
+const (
+	placeHome  = "home"
+	placeStart = "start"
+	placeDest  = "dest"
+)
+
+// placeData is the place being resolved (UC07).
+type placeData struct {
+	For        string       `json:"for"` // placeHome, placeStart or placeDest
+	Candidates []core.Place `json:"candidates,omitempty"`
+	Pending    *core.Place  `json:"pending,omitempty"` // shown for confirmation
+}
+
+// planData is what /plan has collected so far.
+type planData struct {
+	From *core.Place `json:"from,omitempty"` // nil means the user's home
+	To   *core.Place `json:"to,omitempty"`
+	// Date is the arrival day at midnight, fixed when the day is tapped, so
+	// "tomorrow" keeps meaning the same day if midnight passes while the
+	// user picks the hour.
+	Date     time.Time `json:"date"`
+	Hour     int       `json:"hour"`
+	ArriveBy time.Time `json:"arrive_by"`
+	// Result and Options are Google results: held only while the user
+	// chooses, and dropped with the conversation.
+	Result  *core.PlanResult   `json:"result,omitempty"`
+	Options []core.RouteOption `json:"options,omitempty"`
+	Chosen  int                `json:"chosen"`
+}
+
+// Callback data. Telegram allows 64 bytes, so buttons carry short
+// references into the conversation (design: Buttons).
+const (
+	cbYes       = "yes"
+	cbNo        = "no"
+	cbBack      = "back"
+	cbPick      = "pick"  // pick:<index> or pick:none
+	cbPickNone  = "none"  // the value of pick:none
+	cbDay       = "day"   // day:0 today, day:1 tomorrow
+	cbHour      = "hr"    // hr:<0-23>
+	cbMinute    = "min"   // min:<00-50>
+	cbOption    = "opt"   // opt:<index>
+	cbStartElse = "start" // start somewhere other than home (UC01 1b)
+	cbMissed    = "miss"  // what if I miss it (UC04)
+)
