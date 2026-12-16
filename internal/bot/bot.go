@@ -185,7 +185,7 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 	case stepRelax:
 		handled, err = s.relaxButton(ctx, key)
 	case stepOptions:
-		handled, err = s.optionButton(ctx, key, value)
+		handled, err = s.optionsButton(ctx, key, value)
 	case stepRoute:
 		handled, err = s.routeButton(ctx, key)
 	case stepReplaceTrip:

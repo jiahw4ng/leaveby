@@ -33,14 +33,14 @@ const (
 	textAskStart    = "Where are you starting from? Send a place name, postal code or address, or share a location."
 	textSendPlace   = "Send a place name, postal code or address, or share a location."
 	textSearchDown  = "Place search isn't working right now. Try again in a moment, or share a location."
-	textTryPostal   = "OK. Send a postal code, or share a location (📎 › Location), instead."
+	textTryAgain    = "OK. Send another place name, postal code or address, or " + shareLocation + "."
 	textNoneOfThese = "None of these."
+	textFromHome    = "Starting from home."
 
 	textTimePassed    = "That time has passed. Pick a later one."
 	textSearching     = "Searching for routes…"
 	textRoutingDown   = "I couldn't reach the routing service. Please try again later."
 	textNoRoutesShown = "OK. Use /plan to try another time or place."
-	textFallbackDown  = "I couldn't check the next option right now. Please try again."
 	textRideHailing   = "Consider a taxi or ride-hailing."
 
 	textDeparturePassed = "That departure has passed. Use /plan to plan again."
@@ -86,6 +86,15 @@ func askDestText(from core.Place, isHome bool) string {
 	start := lo.Ternary(isHome, "Starting from home: ", "Starting from ")
 	return "Where to? Send a place name, postal code or address, or share a location.\n\n" +
 		start + "<b>" + placeName(from) + "</b>"
+}
+
+func changeStartText(from core.Place, isHome bool) string {
+	return "Where are you starting from instead of " + lo.Ternary(isHome, "home, ", "") + "<b>" + placeName(from) + "</b>? " +
+		"Send a place name, postal code or address, or share a location."
+}
+
+func changeDestText(to core.Place) string {
+	return "Where to instead of <b>" + placeName(to) + "</b>? Send a place name, postal code or address, or share a location."
 }
 
 func noMatchText(query string) string {
@@ -257,9 +266,10 @@ func optionLabels(opts []core.Option) string {
 	return strings.Join(lo.Map(opts, func(o core.Option, _ int) string { return optionNames[o] }), " · ")
 }
 
-// routeText shows the chosen route, its latest and safe departures, and its
-// legs (UC01 10).
-func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture, prefs core.Prefs, now time.Time) string {
+// routeText shows the chosen route, its latest and safe departures, its legs
+// (UC01 10), and the next option if the latest departure is missed (UC04).
+// fb is nil if that could not be checked.
+func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture, fb *core.FallbackResult, prefs core.Prefs, now time.Time) string {
 	chosen := p.Options[p.Chosen]
 	it := chosen.Itinerary
 	var b strings.Builder
@@ -275,6 +285,7 @@ func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture
 		}
 	}
 	fmt.Fprintf(&b, "🏁 %s  <b>%s</b>\n\n%s", hhmm(it.End), placeName(*p.To), facts(it, chosen.Fare, chosen.HasFare))
+	b.WriteString("\n\n" + missedText(fb, it))
 	return b.String()
 }
 
@@ -440,21 +451,19 @@ func alertSetText(t Trip, now time.Time) string {
 	return out + "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 }
 
-// fallbackText is UC04: the next option after the latest departure, or
-// that none is left.
-func fallbackText(fb core.FallbackResult, chosen core.Itinerary) string {
-	missed := "If you miss the <b>" + hhmm(chosen.Start) + "</b> departure, "
-	it := fb.Itinerary
+// missedText is the route's UC04 section: the next option after the latest
+// departure, or that none is left.
+func missedText(fb *core.FallbackResult, chosen core.Itinerary) string {
+	head := "⏭ <b>If you miss the " + hhmm(chosen.Start) + "</b>\n"
 	switch {
+	case fb == nil:
+		return head + "I couldn't check the next option right now."
 	case !fb.Found:
-		return missed + "no public transport gets you there. " + textRideHailing
-	case fb.Late <= 0:
-		return fmt.Sprintf("%sthe next option leaves at <b>%s</b> and still arrives on time, at %s:\n%s",
-			missed, hhmm(it.Start), hhmm(it.End), rides(it))
-	default:
-		return fmt.Sprintf("%sthe next option leaves at <b>%s</b> and arrives at <b>%s</b>, <b>%s late</b>:\n%s",
-			missed, hhmm(it.Start), hhmm(it.End), minutesText(fb.Late), rides(it))
+		return head + "No public transport is left. " + textRideHailing
 	}
+	it := fb.Itinerary
+	arrival := lo.Ternary(fb.Late <= 0, "still on time", "<b>"+minutesText(fb.Late)+" late</b>")
+	return fmt.Sprintf("%sNext: leave <b>%s</b> → arrive %s, %s\n%s", head, hhmm(it.Start), hhmm(it.End), arrival, rides(it))
 }
 
 const centsPerDollar = 100

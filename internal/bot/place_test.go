@@ -43,7 +43,7 @@ func TestHome_ReplacingAsksFirst(t *testing.T) {
 	requireContains(t, h.last(), "Replace your home, <b>BARTLEY MRT STATION (CC12)</b>, with this place?", "OASIS LRT STATION (PE6)")
 
 	h.tap("No")
-	requireContains(t, h.last(), "Send a postal code")
+	requireContains(t, h.last(), "OK. Send another place name, postal code or address, or share your location (📎 › Location).")
 	require.Equal(t, bartley, *h.user().Home)
 
 	h.text("oasis lrt")
@@ -80,7 +80,7 @@ func TestPlace_NoneOfThese(t *testing.T) {
 	h.command("home")
 	h.text("tampines")
 	h.tap("None of these")
-	requireContains(t, h.last(), "Send a postal code, or share a location")
+	requireContains(t, h.last(), "OK. Send another place name, postal code or address")
 	require.Nil(t, h.user().Home)
 
 	h.text("bartley mrt") // still asking for a place

@@ -81,18 +81,6 @@ func TestAlert_Declined(t *testing.T) {
 	require.False(t, h.inFlow())
 }
 
-func TestAlert_AfterTheFallback(t *testing.T) {
-	h := newHarness(t)
-	h.setHome()
-	h.chooseRoute("13", "00")
-	h.tap("What if I miss it?")
-	h.tap("🔔 Set alert")
-	requireContains(t, h.last(), "🕐 Leave by <b>12:17</b>")
-	h.tap("Yes")
-	_, ok := h.trip()
-	require.True(t, ok)
-}
-
 func TestAlert_ReplacingAsksFirst(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()

@@ -38,14 +38,39 @@ func (s *session) askPlace(ctx context.Context, purpose string) error {
 	}
 }
 
+// changePlace asks for a new start or destination for a plan already
+// searched, from the route options.
+func (s *session) changePlace(ctx context.Context, purpose string) error {
+	s.dropPrompt(ctx)
+	s.conv.Step = stepPlace
+	s.conv.Place = placeData{For: purpose, Change: true}
+	if purpose == placeDest {
+		return s.send(ctx, Message{Text: changeDestText(*s.conv.Plan.To)})
+	}
+	text := changeStartText(s.from(), s.conv.Plan.From == nil)
+	if s.conv.Plan.From == nil {
+		return s.send(ctx, Message{Text: text})
+	}
+	return s.prompt(ctx, Message{Text: text, Buttons: [][]Button{{{Text: "🏠 Start from home", Data: cbStartHome}}}})
+}
+
 // placeButton handles "Start somewhere else" on the destination prompt
-// (UC01 1b).
+// (UC01 1b), and "Start from home" when changing the start.
 func (s *session) placeButton(ctx context.Context, key string) (bool, error) {
-	if key != cbStartElse || s.conv.Place.For != placeDest {
+	place := s.conv.Place
+	switch {
+	case key == cbStartElse && place.For == placeDest && !place.Change:
+		s.dropPrompt(ctx)
+		return true, s.askPlace(ctx, placeStart)
+	case key == cbStartHome && place.For == placeStart && place.Change:
+		if err := s.answer(ctx, textFromHome); err != nil {
+			return true, err
+		}
+		s.conv.Plan.From = nil
+		return true, s.replan(ctx)
+	default:
 		return false, nil
 	}
-	s.dropPrompt(ctx)
-	return true, s.askPlace(ctx, placeStart)
 }
 
 // placeInput looks up text or a shared location (UC07 2).
@@ -163,12 +188,12 @@ func (s *session) pickButton(ctx context.Context, key, value string) (bool, erro
 	return true, s.placeResolved(ctx, p)
 }
 
-// retryPlace asks for a postal code or location instead (UC07 2b2a, 4a).
+// retryPlace asks for another place (UC07 2b2a, 4a).
 func (s *session) retryPlace(ctx context.Context) error {
 	s.conv.Step = stepPlace
 	s.conv.Place.Candidates = nil
 	s.conv.Place.Pending = nil
-	return s.send(ctx, Message{Text: textTryPostal})
+	return s.send(ctx, Message{Text: textTryAgain})
 }
 
 // placeResolved records the place and moves the flow on (UC07 5).
@@ -190,9 +215,15 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		return nil
 	case placeStart:
 		s.conv.Plan.From = &p
+		if s.conv.Place.Change {
+			return s.replan(ctx)
+		}
 		return s.askPlace(ctx, placeDest)
 	default: // placeDest
 		s.conv.Plan.To = &p
+		if s.conv.Place.Change {
+			return s.replan(ctx)
+		}
 		return s.askDay(ctx)
 	}
 }

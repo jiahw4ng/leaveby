@@ -41,7 +41,7 @@ Nine use cases cover LeaveBy (LB): finding the latest departure, setting and rec
 7. LB searches public transport routes from the User's home to the destination, using the User's mode filters and maximum walking distance (UC05).
 8. LB displays the route options, each with its latest departure time, walking distance, number of transfers and fare.
 9. User selects a route.
-10. LB displays the route, its latest departure time and the safe departure time using the User's buffer.
+10. LB displays the route, its latest departure time, the safe departure time using the User's buffer, and what happens if the User misses the latest departure (UC04).
 
 Use case ends.
 
@@ -72,9 +72,18 @@ Use case ends.
 - 7c. The routing service is unavailable.
   - 7c1. LB shows an error and asks the User to try again later.
   - Use case ends.
+- 8a. User chooses to change the start or the destination.
+  - 8a1. LB requests the new place. When changing a start other than home, LB also offers to start from home again.
+  - 8a2. User enters the new place.
+  - 8a3. LB performs UC07 Resolve Place for it.
+  - Use case resumes from step 7, for the same arrival time, or from 6a1 if it has passed.
+- 8b. User chooses to change the arrival time.
+  - Use case resumes from step 5, for the same start and destination.
 - 10a. User chooses to be alerted for this trip.
   - 10a1. LB performs UC02 Set Up Trip Alert.
   - Use case ends.
+- 10b. User chooses to go back to the route options.
+  - Use case resumes from step 8.
 - \*a. At any time, User chooses to cancel.
   - Use case ends.
 
@@ -102,9 +111,14 @@ flowchart TD
     MF -->|yes| FA{User accepts routes with all modes?}
     FA -->|no| E
     FA -->|yes| OPT
-    OPT --> PK[User selects a route]
-    PK --> SHW[LB shows route, latest departure and safe departure]
-    SHW --> AL{User wants an alert?}
+    OPT --> CH{User changes start, destination or arrival time?}
+    CH -->|place| CR[[UC07 Resolve Place for the new place]] --> TF
+    CH -->|time| T
+    CH -->|no| PK[User selects a route]
+    PK --> SHW[LB shows route, latest departure, safe departure and UC04 fallback]
+    SHW --> BK{User goes back to the options?}
+    BK -->|yes| OPT
+    BK -->|no| AL{User wants an alert?}
     AL -->|yes| UA[[UC02 Set Up Trip Alert]] --> E
     AL -->|no| E
 ```
@@ -267,7 +281,7 @@ flowchart TD
 
 **MSS:**
 
-1. User chooses to see what happens if they miss the latest departure.
+1. User views a route (UC01 step 10), or misses the latest departure of a scheduled trip (UC03).
 2. LB searches for the next public transport departure after the latest departure.
 3. LB displays the next option, its arrival time and how many minutes late it arrives.
 
@@ -285,7 +299,7 @@ Use case ends.
 
 ```mermaid
 flowchart TD
-    S((Start)) --> A[User asks what happens if they miss the latest departure]
+    S((Start)) --> A[User views a route, or misses a scheduled trip's latest departure]
     A --> B[LB searches for the next departure after the latest]
     B --> C{Any later departure?}
     C -->|no| D[LB informs User only ride-hailing remains] --> E(((End)))
@@ -421,7 +435,7 @@ Use case ends.
   - 2b2. User selects a place.
   - Use case resumes from step 5.
 - 2b2a. User selects "None of these".
-  - 2b2a1. LB requests a postal code or Telegram location.
+  - 2b2a1. LB requests another place name, postal code, address or Telegram location.
   - Use case resumes from step 1.
 - 2c. LB finds more than 5 matching places after removing duplicates (text input only).
   - 2c1. LB requests the User to add a block number, street name or postal code.
@@ -430,7 +444,7 @@ Use case ends.
   - 2d1. LB keeps the shared coordinates and labels them with the nearest address, or "Shared location" if no address is found.
   - Use case resumes from step 3.
 - 4a. User rejects the place shown.
-  - 4a1. LB requests a postal code or Telegram location.
+  - 4a1. LB requests another place name, postal code, address or Telegram location.
   - Use case resumes from step 1.
 - \*a. At any time, User chooses to cancel.
   - Use case ends.
@@ -448,11 +462,11 @@ flowchart TD
     N -->|more than 5| NR[LB asks to add block number, street or postal code] --> A
     N -->|2 to 5| DD[LB shows them as buttons plus None of these]
     DD --> PK{User picks a place?}
-    PK -->|None of these| P2[LB asks for postal code or location] --> A
+    PK -->|None of these| P2[LB asks for another place or location] --> A
     PK -->|picks one| REC
     N -->|one| SH[LB shows the place and asks to confirm]
     SH --> CF{User confirms?}
-    CF -->|no| P3[LB asks for postal code or location] --> A
+    CF -->|no| P3[LB asks for another place or location] --> A
     CF -->|yes| REC[LB records coordinates, address and postal code]
     REC --> E(((End)))
 ```

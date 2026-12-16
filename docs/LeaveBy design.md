@@ -258,7 +258,7 @@ The safe departure is the chosen route's latest on-time run for the arrival time
 - **Otherwise one arrive-by request** for the arrival time minus the buffer, with no from-now or refine requests. Take the chosen route's latest on-time run from it and the pool, or the leave-latest route if the chosen one is absent. A run Google leaves out only makes the safe departure earlier, which is the safe side.
 - **None:** if the buffered arrival time has passed, there is no safe departure.
 
-So `/plan` costs 2 requests with a small buffer and 3 with a large one. At most it is 12: 5 for the search, 5 for an all-modes search (7b), 1 for the safe departure and 1 for a fallback that cannot reuse the refine.
+So `/plan` costs 2 requests with a small buffer and 3 with a large one. At most it is 12: 5 for the search, 5 for an all-modes search (7b), 1 for the safe departure and 1 for a fallback that cannot reuse the refine. Those last two are per route the user opens: every route shows its fallback, and each one opened costs up to 2 more requests.
 
 ### Fallback (UC04)
 
@@ -539,13 +539,14 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Day | `day:0` (today), `day:1` (tomorrow) | none |
 | Hour | `hr:<0-23>` | none |
 | Minute | `min:<00-50>` | none |
-| Back (hour and minute pickers) | `back` | the current conversation step |
+| Back (hour and minute pickers, chosen route) | `back` | the current conversation step |
 | Start somewhere else (UC01 1b) | `start` | none |
+| Change start, Change destination (UC01 8a), Change arrival time (8b) | `from`, `to`, `when` | none |
+| Start from home (UC01 8a, when the start was elsewhere) | `home` | none |
 | Place candidate (UC07) | `pick:<index>` | candidates stored in `conversations.data` |
 | None of these | `pick:none` | none |
 | Route option (UC01) | `opt:<index>` | options stored in `conversations.data` |
-| What if I miss it? (UC04) | `miss` | the chosen option and search in `conversations.data` |
-| Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data`; also shown under the UC04 answer |
+| Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data` |
 | Yes / No | `yes`, `no` | the current conversation step: confirm a place, set an alert, replace a trip, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |
 | I'm on my way | `trip:<id>:going` | `trips` |
@@ -554,7 +555,7 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 
 Every handler checks that the trip belongs to the user who tapped it.
 
-Only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute.
+Only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
 
 ### Messages
 

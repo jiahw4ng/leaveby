@@ -35,7 +35,7 @@ const (
 	stepMinute       = "minute"        // arrival minute picker
 	stepRelax        = "relax"         // offer routes outside the user's filters, Yes or No (UC01 7b)
 	stepOptions      = "options"       // route options shown (UC01 8)
-	stepRoute        = "route"         // chosen route shown, with the UC02 and UC04 buttons
+	stepRoute        = "route"         // chosen route shown, with the UC02 and Back buttons
 	stepReplaceTrip  = "replace_trip"  // a trip is already scheduled: replace it, Yes or No (UC02 1a)
 	stepAlertConfirm = "alert_confirm" // trip and alert time shown, Yes or No (UC02 2)
 )
@@ -52,6 +52,10 @@ type placeData struct {
 	For        string       `json:"for"` // placeHome, placeStart or placeDest
 	Candidates []core.Place `json:"candidates,omitempty"`
 	Pending    *core.Place  `json:"pending,omitempty"` // shown for confirmation
+	// Change is set when the place replaces the start or destination of a
+	// plan already searched: resolving it searches again, for the same
+	// arrival time.
+	Change bool `json:"change,omitempty"`
 }
 
 // planData is what /plan has collected so far.
@@ -72,21 +76,37 @@ type planData struct {
 	// SafeDeparture is the chosen route's safe departure, if one was found:
 	// a time worked out, kept for the trip (UC02).
 	SafeDeparture *time.Time `json:"safe_departure,omitempty"`
+	// Safe is each option's safe departure once found, by option index, so
+	// going back to the options and picking again costs no request. Held,
+	// like Options, only while the user chooses.
+	Safe map[int]keptSafe `json:"safe,omitempty"`
+	// Fallback is each option's next option if its latest departure is
+	// missed (UC04), kept the same way.
+	Fallback map[int]core.FallbackResult `json:"fallback,omitempty"`
+}
+
+// keptSafe is an answer of Planner.SafeDeparture.
+type keptSafe struct {
+	Itinerary core.Itinerary `json:"itinerary"`
+	OK        bool           `json:"ok"` // false: no run arrives with the buffer to spare
 }
 
 // Callback data. Telegram allows 64 bytes, so buttons carry short
 // references into the conversation (design: Buttons).
 const (
-	cbYes       = "yes"
-	cbNo        = "no"
-	cbBack      = "back"
-	cbPick      = "pick"  // pick:<index> or pick:none
-	cbPickNone  = "none"  // the value of pick:none
-	cbDay       = "day"   // day:0 today, day:1 tomorrow
-	cbHour      = "hr"    // hr:<0-23>
-	cbMinute    = "min"   // min:<00-50>
-	cbOption    = "opt"   // opt:<index>
-	cbStartElse = "start" // start somewhere other than home (UC01 1b)
-	cbMissed    = "miss"  // what if I miss it (UC04)
-	cbAlert     = "alert" // set an alert for the chosen route (UC02)
+	cbYes        = "yes"
+	cbNo         = "no"
+	cbBack       = "back"  // the time picker's previous step, or the route options
+	cbPick       = "pick"  // pick:<index> or pick:none
+	cbPickNone   = "none"  // the value of pick:none
+	cbDay        = "day"   // day:0 today, day:1 tomorrow
+	cbHour       = "hr"    // hr:<0-23>
+	cbMinute     = "min"   // min:<00-50>
+	cbOption     = "opt"   // opt:<index>
+	cbStartElse  = "start" // start somewhere other than home (UC01 1b)
+	cbStartHome  = "home"  // start from home again, when changing the start
+	cbChangeFrom = "from"  // change the start, from the route options
+	cbChangeTo   = "to"    // change the destination, from the route options
+	cbChangeTime = "when"  // change the arrival time, from the route options
+	cbAlert      = "alert" // set an alert for the chosen route (UC02)
 )

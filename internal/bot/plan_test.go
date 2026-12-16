@@ -53,10 +53,10 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 		"1️⃣ <b>Leave latest</b>\nLeave <b>12:17</b> → arrive 12:55\n🚌 158 › 🟣 NE\n🚶 500 m · 🔁 1 · 💳 $1.10",
 		"2️⃣ <b>Cheapest · Least walking · Fewest transfers</b>\nLeave <b>12:10</b> → arrive 12:55\n🚌 146\n🚶 300 m · 🔁 0 · 💳 $1.00",
 	)
-	require.Equal(t, []string{"1", "2"}, h.labels())
+	require.Equal(t, []string{"1", "2", "📍 Change start", "🏁 Change destination", "🕐 Change arrival time"}, h.labels())
 
 	h.tap("1")
-	require.Empty(t, h.sender.get(picker+1).buttons, "the options stay, without buttons")
+	require.Equal(t, picker+1, h.sender.count(), "the options were edited into the route")
 	// With the 10 min buffer, the 12:10 boarding arrives 12:45.
 	requireContains(t, h.last(),
 		"🕐 <b>Leave by 12:17</b>\nto reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
@@ -65,14 +65,137 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 		"🚌 12:20  <b>Bus 158</b>\n      62071 → 62139",
 		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
 		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>\n\n🚶 500 m · 🔁 1 transfer · 💳 $1.10",
+		// Missing 12:17, the next 158 boards 12:30 and arrives 13:05.
+		"💳 $1.10\n\n⏭ <b>If you miss the 12:17</b>\nNext: leave <b>12:27</b> → arrive 13:05, <b>5 min late</b>\n🚌 158 › 🟣 NE",
 	)
-	require.Equal(t, []string{"🔔 Set alert", "What if I miss it?"}, h.labels())
+	require.Equal(t, []string{"🔔 Set alert", "‹ Back"}, h.labels())
+}
 
-	// Missing 12:17, the next 158 boards 12:30 and arrives 13:05.
-	h.tap("What if I miss it?")
-	requireContains(t, h.last(), "If you miss the <b>12:17</b> departure, the next option leaves at <b>12:27</b> and arrives at <b>13:05</b>, <b>5 min late</b>")
-	require.Equal(t, []string{"🔔 Set alert"}, h.labels(), "the alert can still be set")
-	require.Empty(t, h.sender.get(h.sender.count()-1).buttons, "the route's buttons are gone")
+func TestPlan_BackToOptions(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "13", "00")
+	opts := h.sender.count()
+	optsText := h.last()
+
+	h.tap("1")
+	requireContains(t, h.last(), "<b>Leave by 12:17</b>")
+	h.tap("‹ Back")
+	require.Equal(t, optsText, h.last(), "the route was edited back into the options")
+	require.Equal(t, []string{"1", "2", "📍 Change start", "🏁 Change destination", "🕐 Change arrival time"}, h.labels())
+
+	h.tap("2")
+	requireContains(t, h.last(), "<b>Leave by 12:10</b>", "Bus 146")
+	h.tap("‹ Back")
+	calls := len(h.router.Calls())
+	h.tap("1")
+	requireContains(t, h.last(), "<b>Leave by 12:17</b>", "🛟 Safe: leave <b>12:07</b>", "⏭ <b>If you miss the 12:17</b>")
+	require.Equal(t, opts, h.sender.count(), "one message throughout")
+	require.Len(t, h.router.Calls(), calls, "route 1's safe departure and fallback were kept, not searched again")
+
+	h.tap("🔔 Set alert")
+	requireContains(t, h.last(), "<b>12:17</b>")
+}
+
+func TestPlan_FallbackDown(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "13", "00")
+	h.router.FailAll()
+	// Route 2's safe departure is in the search's pool; its fallback needs
+	// a request.
+	h.tap("2")
+	requireContains(t, h.last(),
+		"<b>Leave by 12:10</b>",
+		"⏭ <b>If you miss the 12:10</b>\nI couldn't check the next option right now.",
+	)
+	require.Equal(t, []string{"🔔 Set alert", "‹ Back"}, h.labels(), "the alert can still be set")
+}
+
+func TestPlan_ChangeDestination(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "13", "00")
+	opts := h.sender.count()
+	h.tap("1")
+	h.tap("‹ Back")
+
+	h.tap("🏁 Change destination")
+	require.Empty(t, h.sender.get(opts).buttons, "the old options stay, without buttons")
+	requireContains(t, h.last(), "Where to instead of <b>OASIS LRT STATION (PE6)</b>?")
+	h.router.Reset()
+	h.text("tampines")
+	h.tap("1. TAMPINES MALL")
+
+	// The same arrival time, searched again to the new destination.
+	requireContains(t, h.last(), "Routes to <b>TAMPINES MALL</b>, arriving by <b>13:00</b> today")
+	require.Equal(t, tampines[0].LatLng, h.router.Calls()[0].To)
+	require.Equal(t, bartley.LatLng, h.router.Calls()[0].From)
+	h.tap("1")
+	requireContains(t, h.last(), "🏠 <b>BARTLEY MRT STATION (CC12)</b>", "🏁 12:55  <b>TAMPINES MALL</b>")
+}
+
+func TestPlan_ChangeStartAndBackToHome(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "13", "00")
+
+	h.tap("📍 Change start")
+	requireContains(t, h.last(), "Where are you starting from instead of home, <b>BARTLEY MRT STATION (CC12)</b>?")
+	require.Empty(t, h.labels(), "already starting from home")
+	h.router.Reset()
+	h.text("tampines")
+	h.tap("1. TAMPINES MALL")
+	requireContains(t, h.last(), "Routes to <b>OASIS LRT STATION (PE6)</b>, arriving by <b>13:00</b> today")
+	require.Equal(t, tampines[0].LatLng, h.router.Calls()[0].From)
+
+	h.tap("📍 Change start")
+	requireContains(t, h.last(), "Where are you starting from instead of <b>TAMPINES MALL</b>?")
+	h.router.Reset()
+	h.tap("🏠 Start from home")
+	requireContains(t, h.last(), "Routes to <b>OASIS LRT STATION (PE6)</b>")
+	require.Equal(t, bartley.LatLng, h.router.Calls()[0].From)
+	h.tap("1")
+	requireContains(t, h.last(), "🏠 <b>BARTLEY MRT STATION (CC12)</b>")
+}
+
+func TestPlan_ChangeArrivalTime(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "13", "00")
+	opts := h.sender.count()
+	h.tap("1")
+	requireContains(t, h.last(), "🛟 Safe: leave <b>12:07</b>")
+	h.tap("‹ Back")
+
+	h.tap("🕐 Change arrival time")
+	require.Empty(t, h.sender.get(opts).buttons, "the old options stay, without buttons")
+	requireContains(t, h.last(), "When do you need to arrive at <b>OASIS LRT STATION (PE6)</b>?")
+	h.router.Reset()
+	h.tap("Today")
+	h.tap("14")
+	h.tap("14:00")
+
+	requireContains(t, h.last(), "Routes to <b>OASIS LRT STATION (PE6)</b>, arriving by <b>14:00</b> today")
+	require.Equal(t, at(t, "14:00"), h.router.Calls()[0].ArriveBy)
+	h.tap("1")
+	// The 13:10 boarding arrives 13:45: route 1's safe departure for 13:00
+	// was dropped with the old search.
+	requireContains(t, h.last(), "🕐 <b>Leave by 13:17</b>", "🛟 Safe: leave <b>13:07</b>, arrive 13:45")
+}
+
+func TestPlan_ChangedPlaceAfterArrivalPassed(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.planTo("oasis lrt", "11", "30")
+	h.tap("🏁 Change destination")
+	h.clock.Set(at(t, "11:35"))
+	h.text("tampines")
+	h.tap("1. TAMPINES MALL")
+	requireContains(t, h.last(), "That time has passed. Pick a later one.", "Which hour?")
+	h.tap("13")
+	h.tap("13:00")
+	requireContains(t, h.last(), "Routes to <b>TAMPINES MALL</b>, arriving by <b>13:00</b> today")
 }
 
 func TestPlan_StartSomewhereElse(t *testing.T) {

@@ -31,13 +31,16 @@ func (s *session) from() core.Place {
 }
 
 // search runs the latest-departure search (UC01 7) in a "Searching" message
-// that then becomes the answer.
+// that then becomes the answer. What any earlier search found is dropped
+// first: the start, destination or arrival time may have changed (8a).
 func (s *session) search(ctx context.Context) error {
+	p := &s.conv.Plan
+	p.Result, p.Options, p.Chosen = nil, nil, 0
+	p.SafeDeparture, p.Safe, p.Fallback = nil, nil, nil
 	id, err := s.b.Sender.Send(ctx, s.chat, Message{Text: textSearching})
 	if err != nil {
 		return err
 	}
-	p := &s.conv.Plan
 	res, err := s.b.Planner.Plan(ctx, s.from().LatLng, p.To.LatLng, p.ArriveBy, s.user.Prefs)
 	switch {
 	case errors.Is(err, core.ErrArrivalPassed), errors.Is(err, core.ErrBeyondHorizon):
@@ -80,7 +83,15 @@ func (s *session) relaxButton(ctx context.Context, key string) (bool, error) {
 	}
 }
 
-// showOptions turns message id into the route options (UC01 8).
+// replan searches again for the same arrival time, after the start or
+// destination changed (UC01 8a).
+func (s *session) replan(ctx context.Context) error {
+	s.conv.Place = placeData{}
+	return s.search(ctx)
+}
+
+// showOptions turns message id into the route options (UC01 8), with
+// buttons to change the start, destination or arrival time (8a).
 func (s *session) showOptions(ctx context.Context, id int) error {
 	p := &s.conv.Plan
 	res := p.Result
@@ -89,11 +100,33 @@ func (s *session) showOptions(ctx context.Context, id int) error {
 	buttons := lo.Map(p.Options, func(_ core.RouteOption, i int) Button {
 		return Button{Text: strconv.Itoa(i + 1), Data: cbOption + ":" + strconv.Itoa(i)}
 	})
-	return s.replace(ctx, id, Message{Text: optionsText(*p, s.now()), Buttons: [][]Button{buttons}})
+	return s.replace(ctx, id, Message{Text: optionsText(*p, s.now()), Buttons: [][]Button{
+		buttons,
+		{{Text: "📍 Change start", Data: cbChangeFrom}, {Text: "🏁 Change destination", Data: cbChangeTo}},
+		{{Text: "🕐 Change arrival time", Data: cbChangeTime}},
+	}})
 }
 
-// optionButton shows the chosen route with its latest and safe departures
-// (UC01 9-10).
+// optionsButton picks a route, or changes the start, destination or arrival
+// time. A new arrival time is picked in a new picker; picking it searches
+// again, as the first one did.
+func (s *session) optionsButton(ctx context.Context, key, value string) (bool, error) {
+	switch key {
+	case cbChangeFrom:
+		return true, s.changePlace(ctx, placeStart)
+	case cbChangeTo:
+		return true, s.changePlace(ctx, placeDest)
+	case cbChangeTime:
+		s.dropPrompt(ctx)
+		return true, s.askDay(ctx)
+	default:
+		return s.optionButton(ctx, key, value)
+	}
+}
+
+// optionButton turns the options message into the chosen route, with its
+// latest and safe departures (UC01 9-10) and the next option if the latest
+// departure is missed (UC04). Back turns it into the options again.
 func (s *session) optionButton(ctx context.Context, key, value string) (bool, error) {
 	p := &s.conv.Plan
 	i, err := strconv.Atoi(value)
@@ -101,56 +134,74 @@ func (s *session) optionButton(ctx context.Context, key, value string) (bool, er
 		return false, nil
 	}
 	p.Chosen = i
-	s.dropPrompt(ctx) // the options stay on screen for comparison
-	chosen := p.Options[i]
-
-	res := p.Result
-	safe := safeDeparture{}
-	safe.it, safe.ok, err = s.b.Planner.SafeDeparture(ctx, res.Search, chosen.RouteKey, s.from().LatLng, p.To.LatLng, res.Prefs)
-	if err != nil {
-		s.b.log().WarnContext(ctx, "safe departure", "user", s.user.TelegramID, "err", err)
-		safe.failed = true
-	}
+	safe := s.safeDeparture(ctx)
 	p.SafeDeparture = nil
 	if safe.ok {
 		p.SafeDeparture = &safe.it.Start
 	}
+	fb := s.fallback(ctx)
 	s.conv.Step = stepRoute
-	return true, s.prompt(ctx, Message{
-		Text:    routeText(*p, s.from(), s.user.Home, safe, res.Prefs, s.now()),
-		Buttons: [][]Button{{alertButton, {Text: "What if I miss it?", Data: cbMissed}}},
+	return true, s.replace(ctx, s.conv.PromptID, Message{
+		Text:    routeText(*p, s.from(), s.user.Home, safe, fb, p.Result.Prefs, s.now()),
+		Buttons: [][]Button{{{Text: "🔔 Set alert", Data: cbAlert}}, backRow()},
 	})
 }
 
-// alertButton sets an alert for the chosen route (UC02).
-var alertButton = Button{Text: "🔔 Set alert", Data: cbAlert}
+// safeDeparture finds the chosen route's safe departure. Each answer is kept
+// with the options, so going back and picking the route again costs no
+// request; a failed request is not kept, so the next pick tries again.
+func (s *session) safeDeparture(ctx context.Context) safeDeparture {
+	p := &s.conv.Plan
+	if kept, ok := p.Safe[p.Chosen]; ok {
+		return safeDeparture{it: kept.Itinerary, ok: kept.OK}
+	}
+	res := p.Result
+	var safe safeDeparture
+	var err error
+	safe.it, safe.ok, err = s.b.Planner.SafeDeparture(ctx, res.Search, p.Options[p.Chosen].RouteKey, s.from().LatLng, p.To.LatLng, res.Prefs)
+	if err != nil {
+		s.b.log().WarnContext(ctx, "safe departure", "user", s.user.TelegramID, "err", err)
+		return safeDeparture{failed: true}
+	}
+	if p.Safe == nil {
+		p.Safe = map[int]keptSafe{}
+	}
+	p.Safe[p.Chosen] = keptSafe{Itinerary: safe.it, OK: safe.ok}
+	return safe
+}
 
-// routeButton sets an alert for the chosen route (UC02), or shows the next
-// option after its latest departure (UC04).
+// fallback finds the next option after the chosen route's latest departure
+// (UC04), kept like the safe departure. It is nil if the request failed.
+func (s *session) fallback(ctx context.Context) *core.FallbackResult {
+	p := &s.conv.Plan
+	if kept, ok := p.Fallback[p.Chosen]; ok {
+		return &kept
+	}
+	res := p.Result
+	fb, err := s.b.Planner.Fallback(ctx, res.Search, s.from().LatLng, p.To.LatLng,
+		core.MissedDepartAt(p.Options[p.Chosen].Itinerary.Start), p.ArriveBy, res.Prefs)
+	if err != nil {
+		s.b.log().WarnContext(ctx, "fallback", "user", s.user.TelegramID, "err", err)
+		return nil
+	}
+	if p.Fallback == nil {
+		p.Fallback = map[int]core.FallbackResult{}
+	}
+	p.Fallback[p.Chosen] = fb
+	return &fb
+}
+
+// routeButton sets an alert for the chosen route (UC02), or goes back to the
+// options.
 func (s *session) routeButton(ctx context.Context, key string) (bool, error) {
 	switch key {
 	case cbAlert:
 		return true, s.setAlert(ctx)
-	case cbMissed:
-		return true, s.missed(ctx)
+	case cbBack:
+		return true, s.showOptions(ctx, s.conv.PromptID)
 	default:
 		return false, nil
 	}
-}
-
-// missed shows the next option after the chosen route's latest departure
-// (UC04). The alert can still be set from its message.
-func (s *session) missed(ctx context.Context) error {
-	p := s.conv.Plan
-	chosen := p.Options[p.Chosen]
-	fb, err := s.b.Planner.Fallback(ctx, p.Result.Search, s.from().LatLng, p.To.LatLng,
-		core.MissedDepartAt(chosen.Itinerary.Start), p.ArriveBy, p.Result.Prefs)
-	if err != nil {
-		s.b.log().WarnContext(ctx, "fallback", "user", s.user.TelegramID, "err", err)
-		return s.send(ctx, Message{Text: textFallbackDown}) // the button stays, to try again
-	}
-	s.dropPrompt(ctx)
-	return s.prompt(ctx, Message{Text: fallbackText(fb, chosen.Itinerary), Buttons: [][]Button{{alertButton}}})
 }
 
 func (s *session) fareFunc(fareType string) core.FareFunc {
