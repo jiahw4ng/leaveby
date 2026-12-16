@@ -67,7 +67,15 @@ func TestNarrowPlaces_MergesStationLines(t *testing.T) {
 	got, exact := core.NarrowPlaces("serangoon mrt", serangoonMRT)
 	require.True(t, exact)
 	require.Equal(t, []string{"SERANGOON MRT STATION (CC13 / NE12)"}, names(got))
-	require.InDelta(t, 1.3510482, got[0].LatLng.Lat, 1e-9, "keeps the first entry's coordinates")
+	// Placed between the CC13 and NE12 entries, not at the plain entry (the
+	// building's address point at NEX, 315 m from NE12).
+	require.InDelta(t, (1.3506336+1.3497078)/2, got[0].LatLng.Lat, 1e-9)
+	require.InDelta(t, (103.872771+103.873574)/2, got[0].LatLng.Lng, 1e-9)
+}
+
+func TestNarrowPlaces_StationWithoutLineEntryKeepsItsPoint(t *testing.T) {
+	got, _ := core.NarrowPlaces("serangoon mrt", serangoonMRT[:1])
+	require.InDelta(t, 1.3510482, got[0].LatLng.Lat, 1e-9)
 }
 
 func TestNarrowPlaces_ExitKeptWithoutItsStation(t *testing.T) {

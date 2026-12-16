@@ -201,7 +201,7 @@ func TestPlan_WalkExceeds(t *testing.T) {
 	// D comes from the over-walk probe result (2h07), not the 60-minute
 	// default, so the window starts at 13:00 - 2:07 - 0:20 = 10:33.
 	require.Contains(t, departAts(r.Calls()), at(t, "10:33"))
-	require.Len(t, r.Calls(), 5, "no second search when all modes are on")
+	require.Len(t, r.Calls(), 6, "5 plus one refine; no second search when all modes are on")
 }
 
 func TestPlan_WalkExceeds_SafeDepartureUsesRelaxedPrefs(t *testing.T) {

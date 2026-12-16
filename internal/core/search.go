@@ -32,10 +32,12 @@ type SearchResult struct {
 //  2. picks 4 departure times spanning the window in which the last on-time
 //     runs leave (see requestTimes);
 //  3. requests them in parallel and pools everything with the probe;
-//  4. keeps the latest on-time run of each route.
+//  4. asks again just after the latest on-time departure, until no later
+//     one turns up (see refine);
+//  5. keeps the latest on-time run of each route.
 //
-// That is 5 routing requests, plus one per time slot when chooseMode asks
-// for a bus fallback. The search is conservative: it can miss a run OneMap
+// That is 5 routing requests plus usually 1 for refining (at most 3), and
+// one more per time slot when chooseMode asks for a bus fallback. The search is conservative: it can miss a run OneMap
 // left out, which only makes a departure earlier than possible, never later.
 //
 // Errors: ErrArrivalPassed or ErrBeyondHorizon before any request;
@@ -58,11 +60,14 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 	if err := allFailed(batches); err != nil {
 		return SearchResult{}, err
 	}
-	pool := dedupe(itinerariesOf(batches))
+	f := pl.refine(ctx, t, arriveBy, foundIn(batches))
+	if err := ctx.Err(); err != nil {
+		return SearchResult{}, err
+	}
 	return SearchResult{
 		ArriveBy: arriveBy,
-		Routes:   latestPerRoute(pool, arriveBy),
-		Pool:     pool,
-		OverWalk: dedupe(overWalkOf(batches)),
+		Routes:   latestPerRoute(f.usable, arriveBy),
+		Pool:     f.usable,
+		OverWalk: f.overWalk,
 	}, nil
 }

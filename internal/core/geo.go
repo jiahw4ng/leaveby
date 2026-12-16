@@ -21,3 +21,15 @@ func distanceM(a, b LatLng) float64 {
 		math.Cos(a.Lat*rad)*math.Cos(b.Lat*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
 	return 2 * earthRadiusM * math.Asin(math.Sqrt(h))
 }
+
+// midpoint is the average of points. Over the few hundred metres a station
+// spans, averaging degrees is as good as any spherical formula.
+func midpoint(points []LatLng) LatLng {
+	var sum LatLng
+	for _, p := range points {
+		sum.Lat += p.Lat
+		sum.Lng += p.Lng
+	}
+	n := float64(len(points))
+	return LatLng{Lat: sum.Lat / n, Lng: sum.Lng / n}
+}

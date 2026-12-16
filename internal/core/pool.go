@@ -58,6 +58,16 @@ func earliestArrival(pool []Itinerary) (Itinerary, bool) {
 	}), true
 }
 
+// latestDeparture returns the itinerary in pool that leaves latest and
+// arrives by arriveBy.
+func latestDeparture(pool []Itinerary, arriveBy time.Time) (Itinerary, bool) {
+	runs := onTime(pool, arriveBy)
+	if len(runs) == 0 {
+		return Itinerary{}, false
+	}
+	return lo.MaxBy(runs, leavesLater), true
+}
+
 func onTime(pool []Itinerary, arriveBy time.Time) []Itinerary {
 	return lo.Filter(pool, func(it Itinerary, _ int) bool { return it.ArrivesBy(arriveBy) })
 }

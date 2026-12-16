@@ -52,11 +52,19 @@ type candidate struct {
 	match   Place
 	station stationName // zero unless the match is a station
 	codes   []string    // every line code seen for the station
+	// platforms holds the coordinates of the station's entries that carry
+	// line codes ("SERANGOON MRT STATION (NE12)"): points at its lines,
+	// unlike its plain entry, which is the building's address point.
+	platforms []LatLng
 }
 
 func newCandidate(m Place) *candidate {
 	st, codes := parseStation(m.Name)
-	return &candidate{match: m, station: st, codes: codes}
+	c := &candidate{match: m, station: st, codes: codes}
+	if len(codes) > 0 {
+		c.platforms = []LatLng{m.LatLng}
+	}
+	return c
 }
 
 // sameStation reports whether c and o are entries of one station.
@@ -70,20 +78,31 @@ func (c *candidate) samePlace(o *candidate) bool {
 	return c.sameStation(o) || distanceM(c.match.LatLng, o.match.LatLng) < samePlaceM
 }
 
-// absorb merges a duplicate into c, keeping c's coordinates and adding any
-// new line codes.
+// absorb merges a duplicate into c: for the same station, its line codes and
+// platform coordinates; otherwise nothing, as it is the same place twice.
 func (c *candidate) absorb(o *candidate) {
 	if c.sameStation(o) {
 		c.codes = lo.Uniq(append(c.codes, o.codes...))
+		c.platforms = append(c.platforms, o.platforms...)
 	}
 }
 
-// place returns the merged candidate, named "X STATION (A1 / B2)" for
-// stations.
+// place returns the merged candidate. A station is named "X STATION (A1 /
+// B2)" and placed at the midpoint of its line entries, which is close to
+// every platform whichever line the user takes.
+//
+// Its plain entry is not used when line entries exist: it is the building's
+// address point, which can sit hundreds of metres from the platforms.
+// Serangoon's is at NEX, 315 m from NE12, and routing from it made OneMap
+// suggest a one-stop bus ride to the NE line instead of walking to it.
 func (c *candidate) place() Place {
 	p := c.match
-	if c.station != "" {
-		p.Name = c.station.withCodes(c.codes)
+	if c.station == "" {
+		return p
+	}
+	p.Name = c.station.withCodes(c.codes)
+	if len(c.platforms) > 0 {
+		p.LatLng = midpoint(c.platforms)
 	}
 	return p
 }
