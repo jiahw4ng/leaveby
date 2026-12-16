@@ -6,11 +6,10 @@ import (
 	"sync"
 )
 
-// MemStore is an in-memory Store, used until the Postgres store exists.
-// Everything is lost on restart.
+// MemStore is an in-memory Store, for tests; the bot runs on internal/store.
 //
 // Conversations are kept as JSON, as the conversations table's jsonb column
-// will keep them, so anything that would not survive the database fails here
+// keeps them, so anything that would not survive the database fails here
 // first.
 type MemStore struct {
 	mu    sync.Mutex
