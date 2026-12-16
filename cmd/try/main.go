@@ -21,10 +21,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
 	"github.com/jiahw4ng/leaveby/internal/google"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
+	"github.com/jiahw4ng/leaveby/internal/transitdata"
 )
 
 func main() {
@@ -90,11 +93,16 @@ func run() error {
 	}
 
 	ctx := context.Background()
-	router, err := google.New(ctx, apiKey)
+	gc, err := google.New(ctx, apiKey)
 	if err != nil {
 		return err
 	}
-	defer router.Close()
+	defer gc.Close()
+	lta, err := transitdata.Load()
+	if err != nil {
+		return err
+	}
+	router := transitdata.WithCodes(gc, lta)
 	start, err := resolve(ctx, om, *from)
 	if err != nil {
 		return fmt.Errorf("-from: %w", err)
@@ -122,7 +130,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Search took %s, %d Google routing requests, %d distinct itineraries pooled\n\n", time.Since(t0).Round(time.Millisecond), router.Calls(), len(res.Search.Pool))
+	fmt.Printf("Search took %s, %d Google routing requests, %d distinct itineraries pooled\n\n", time.Since(t0).Round(time.Millisecond), gc.Calls(), len(res.Search.Pool))
 
 	switch res.Kind {
 	case core.PlanNoRoute:
@@ -183,7 +191,7 @@ func run() error {
 	default:
 		fmt.Printf("  if missed: next option leaves %s, arrives %s, %s late  %s\n", hhmmss(fb.Itinerary.Start), hhmmss(fb.Itinerary.End), fb.Late.Round(time.Second), describe(fb.Itinerary))
 	}
-	fmt.Printf("\nTotal Google routing requests: %d\nRoutes: Google Maps\n", router.Calls())
+	fmt.Printf("\nTotal Google routing requests: %d\nRoutes: Google Maps\n", gc.Calls())
 	return nil
 }
 
@@ -245,12 +253,10 @@ func describe(it core.Itinerary) string {
 	return strings.Join(parts, " | ")
 }
 
-// stopName shows a stop's LTA code when it has one, else Google's name.
+// stopName shows a stop's name with its LTA code, or "?" when it had no
+// match in LTA's data.
 func stopName(s core.Stop) string {
-	if s.Code != "" {
-		return s.Code
-	}
-	return s.Name
+	return fmt.Sprintf("%s (%s)", s.Name, lo.CoalesceOrEmpty(s.Code, "?"))
 }
 
 func hhmm(t time.Time) string   { return t.In(clock.SGT).Format("15:04") }

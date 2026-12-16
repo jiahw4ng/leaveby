@@ -11,9 +11,9 @@ type LatLng struct {
 
 const earthRadiusM = 6371000.0
 
-// distanceM is the great-circle (haversine) distance between a and b in
+// DistanceM is the great-circle (haversine) distance between a and b in
 // metres. At Singapore's scale it is accurate to well under a metre.
-func distanceM(a, b LatLng) float64 {
+func DistanceM(a, b LatLng) float64 {
 	const rad = math.Pi / 180
 	dLat := (b.Lat - a.Lat) * rad
 	dLng := (b.Lng - a.Lng) * rad

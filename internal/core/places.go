@@ -69,13 +69,13 @@ func newCandidate(m Place) *candidate {
 
 // sameStation reports whether c and o are entries of one station.
 func (c *candidate) sameStation(o *candidate) bool {
-	return c.station != "" && c.station == o.station && distanceM(c.match.LatLng, o.match.LatLng) <= sameStationM
+	return c.station != "" && c.station == o.station && DistanceM(c.match.LatLng, o.match.LatLng) <= sameStationM
 }
 
 // samePlace reports whether o duplicates c: the same station, or any match
 // within samePlaceM.
 func (c *candidate) samePlace(o *candidate) bool {
-	return c.sameStation(o) || distanceM(c.match.LatLng, o.match.LatLng) < samePlaceM
+	return c.sameStation(o) || DistanceM(c.match.LatLng, o.match.LatLng) < samePlaceM
 }
 
 // absorb merges a duplicate into c: for the same station, its line codes and

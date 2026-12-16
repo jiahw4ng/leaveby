@@ -1,6 +1,6 @@
 GOLANGCI_LINT_VERSION := v2.16.0
 
-.PHONY: help tools fmt fmt-check lint vet test test-race cover build check try
+.PHONY: help tools fmt fmt-check lint vet test test-race cover build check try lta-data
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -37,3 +37,7 @@ check: fmt-check lint test-race ## Everything CI would run
 # Example: make try FROM="Bartley MRT" TO="Oasis LRT" ARRIVE=13:00 ARGS=-tomorrow
 try: ## Run the planner against live OneMap
 	go run ./cmd/try -from "$(FROM)" -to "$(TO)" -arrive "$(ARRIVE)" $(ARGS)
+
+lta-data: ## Refresh LTA bus stops, bus routes and station codes (needs LTA_ACCOUNT_KEY)
+	go run ./cmd/ltasnapshot
+	git diff --stat -- internal/transitdata/data
