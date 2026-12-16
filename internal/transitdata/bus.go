@@ -12,6 +12,8 @@ import (
 // 167 m off.
 const maxStopM = 250
 
+const metresPerKm = 1000
+
 // matchBus fills in the LTA codes of a bus leg's stops and the stops it
 // passes on the way, and replaces the router's distance with LTA's.
 //
@@ -45,7 +47,7 @@ func (d *Data) matchBus(l core.Leg) (core.Leg, bool) {
 	l.From.Code, l.To.Code = board.code, alight.code
 	l.Intermediate = toStops(best.dir[best.board+1 : best.alight])
 	if km := alight.km - board.km; km >= 0 { // false when either is NaN
-		l.Distance = math.Round(km * 1000)
+		l.Distance = math.Round(km * metresPerKm)
 	}
 	return l, true
 }

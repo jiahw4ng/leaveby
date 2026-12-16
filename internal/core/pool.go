@@ -40,11 +40,8 @@ func latestPerRoute(pool []Itinerary, arriveBy time.Time) []Itinerary {
 // latestRunOf returns the latest run of one route in pool arriving by
 // arriveBy.
 func latestRunOf(pool []Itinerary, routeKey string, arriveBy time.Time) (Itinerary, bool) {
-	runs := lo.Filter(onTime(pool, arriveBy), func(it Itinerary, _ int) bool { return RouteKey(it) == routeKey })
-	if len(runs) == 0 {
-		return Itinerary{}, false
-	}
-	return lo.MaxBy(runs, leavesLater), true
+	runs := lo.Filter(pool, func(it Itinerary, _ int) bool { return RouteKey(it) == routeKey })
+	return latestDeparture(runs, arriveBy)
 }
 
 // earliestArrival returns the itinerary that arrives first. Between equal

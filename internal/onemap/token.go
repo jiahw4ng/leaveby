@@ -18,6 +18,7 @@ const (
 	// refreshBefore: tokens last 3 days; one with less than this left is
 	// replaced, so it cannot expire in the middle of a search.
 	refreshBefore = time.Hour
+	tokenPath     = "/api/auth/post/getToken"
 )
 
 // Token is a OneMap access token.
@@ -44,11 +45,18 @@ func (c *Client) validToken(ctx context.Context) (string, error) {
 	if c.fresh(c.tok) {
 		return c.tok.Token, nil
 	}
-	if stored, ok, err := c.Tokens.LoadToken(ctx, tokenName); err == nil && ok && c.fresh(stored) {
+	if stored, ok := c.freshStoredToken(ctx); ok {
 		c.tok = stored
 		return stored.Token, nil
 	}
 	return c.replaceToken(ctx)
+}
+
+// freshStoredToken returns the stored token if it is fresh. A store that
+// fails to load is treated as empty: a new token is fetched and saved.
+func (c *Client) freshStoredToken(ctx context.Context) (Token, bool) {
+	stored, ok, err := c.Tokens.LoadToken(ctx, tokenName)
+	return stored, err == nil && ok && c.fresh(stored)
 }
 
 // refreshToken replaces a token OneMap rejected with a 401. When parallel
@@ -95,7 +103,7 @@ func (c *Client) fetchToken(ctx context.Context) (Token, error) {
 	if err != nil {
 		return Token{}, err
 	}
-	status, raw, err := c.do(ctx, http.MethodPost, "/api/auth/post/getToken", body, http.Header{"Content-Type": {"application/json"}})
+	status, raw, err := c.do(ctx, http.MethodPost, tokenPath, body, http.Header{"Content-Type": {"application/json"}})
 	if err != nil {
 		return Token{}, fmt.Errorf("onemap: get token: %w", err)
 	}

@@ -12,8 +12,11 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
-// reverseBufferM is how far from the point reverse geocoding looks.
-const reverseBufferM = "40"
+const (
+	reversePath = "/api/public/revgeocode"
+	// reverseBufferM is how far from the point reverse geocoding looks.
+	reverseBufferM = "40"
+)
 
 // Reverse finds the nearest address to a shared Telegram location, to label
 // it (UC07 2d). The caller keeps routing from the user's own pin: the address
@@ -26,7 +29,7 @@ func (c *Client) Reverse(ctx context.Context, p core.LatLng) (place core.Place, 
 		"addressType":   {"All"},
 		"otherFeatures": {"N"},
 	}
-	body, err := c.get(ctx, "revgeocode", "/api/public/revgeocode", q)
+	body, err := c.get(ctx, "revgeocode", reversePath, q)
 	if err != nil {
 		return core.Place{}, false, err
 	}

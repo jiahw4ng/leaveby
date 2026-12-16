@@ -1,6 +1,7 @@
 package transitdata
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -84,26 +85,22 @@ func (d *Data) stationOnLine(name string, prefixes []string) (station, bool) {
 }
 
 // between returns the stations strictly between from and to on their line,
-// in travel order, or nil when they are on different prefixes.
+// in travel order, or nil when there are none or they are on different
+// prefixes.
 func (d *Data) between(from, to station) []core.Stop {
 	if from.prefix != to.prefix || from.number == 0 || to.number == 0 {
 		return nil
 	}
-	lo, hi := min(from.number, to.number), max(from.number, to.number)
-	var out []core.Stop
-	for _, s := range d.byPrefix[from.prefix] {
-		if s.number > lo && s.number < hi {
-			out = append(out, core.Stop{Code: s.code, Name: s.name})
-		}
-	}
-	slices.SortFunc(out, func(a, b core.Stop) int { return newStation(a.Code, "").number - newStation(b.Code, "").number })
-	if from.number > to.number {
-		slices.Reverse(out)
-	}
-	if len(out) == 0 {
+	low, high := min(from.number, to.number), max(from.number, to.number)
+	via := lo.Filter(d.byPrefix[from.prefix], func(s station, _ int) bool { return s.number > low && s.number < high })
+	if len(via) == 0 {
 		return nil
 	}
-	return out
+	slices.SortFunc(via, func(a, b station) int { return cmp.Compare(a.number, b.number) })
+	if from.number > to.number {
+		slices.Reverse(via)
+	}
+	return lo.Map(via, func(s station, _ int) core.Stop { return core.Stop{Code: s.code, Name: s.name} })
 }
 
 // normaliseStation lowercases a station name and drops what routers add to

@@ -45,6 +45,15 @@ func (pl Planner) sortAnswer(t trip, a Answer) fetchResult {
 	}
 }
 
+// reuseOrFetch answers q from answers if one asked it, and from the router
+// otherwise.
+func (pl Planner) reuseOrFetch(ctx context.Context, t trip, q Query, answers []Answer) fetchResult {
+	if a, ok := lo.Find(answers, func(a Answer) bool { return sameQuery(a.Query, q) }); ok {
+		return pl.sortAnswer(t, a)
+	}
+	return pl.fetch(ctx, t, q)
+}
+
 // sameQuery reports whether a and b ask the router the same question.
 func sameQuery(a, b Query) bool {
 	return a.From == b.From && a.To == b.To && a.Modes == b.Modes &&

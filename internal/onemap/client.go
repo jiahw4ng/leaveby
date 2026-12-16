@@ -18,8 +18,8 @@ import (
 // DefaultBaseURL is OneMap's API host.
 const DefaultBaseURL = "https://www.onemap.gov.sg"
 
-// Client talks to OneMap. It is safe for concurrent use: the search sends
-// its routing requests in parallel, and they share one token.
+// Client talks to OneMap. It is safe for concurrent use: the bot serves
+// users concurrently, and their requests share one token.
 type Client struct {
 	BaseURL  string
 	HTTP     *retryablehttp.Client // see newHTTPClient

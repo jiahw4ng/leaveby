@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"time"
 )
 
@@ -57,7 +56,7 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 		return SearchResult{}, err
 	}
 	if first.err != nil {
-		return SearchResult{}, fmt.Errorf("%w: %w", ErrRoutingUnavailable, first.err)
+		return SearchResult{}, routingUnavailable(first.err)
 	}
 	f := foundIn(first)
 	if _, ok := f.latestOnTime(arriveBy); !ok {

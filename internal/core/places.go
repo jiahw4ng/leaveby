@@ -1,10 +1,6 @@
 package core
 
-import (
-	"strings"
-
-	"github.com/samber/lo"
-)
+import "github.com/samber/lo"
 
 // Place is a resolved place: a name for display and the coordinates to route
 // from (UC07).
@@ -143,16 +139,4 @@ func exactMatchesFirst(query string, cands []Place) ([]Place, bool) {
 		return q != "" && normaliseName(p.Name) == q
 	})
 	return append(exactOnes, rest...), len(exactOnes) == 1
-}
-
-// stationName is a station's name without line codes, upper case, e.g.
-// "SERANGOON MRT STATION". Empty means "not a station".
-type stationName string
-
-// withCodes appends line codes: "SERANGOON MRT STATION (CC13 / NE12)".
-func (s stationName) withCodes(codes []string) string {
-	if len(codes) == 0 {
-		return string(s)
-	}
-	return string(s) + " (" + strings.Join(codes, " / ") + ")"
 }

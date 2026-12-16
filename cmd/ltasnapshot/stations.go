@@ -20,7 +20,16 @@ const (
 	// stage 4, Punggol Coast or Hume.
 	stationsURL = "https://datamall.lta.gov.sg/content/dam/datamall/datasets/Geospatial/Train%20Station%20Codes%20and%20Chinese%20Names.zip"
 	// minStations: 213 stations on 27 Jan 2025.
-	minStations = 200
+	minStations     = 200
+	downloadTimeout = 60 * time.Second
+	circleLine      = "Circle Line"
+)
+
+// The spreadsheet's columns that are kept.
+const (
+	colCode = 0
+	colName = 1 // English
+	colLine = 3 // English
 )
 
 // stationHeader is the spreadsheet's first row, checked so a reshuffled
@@ -36,16 +45,16 @@ type station struct{ code, name, line string }
 // those rows stay too, and on a CC leg the matcher prefers the CC codes.
 // When LTA's file lists an extra itself, the run says so and it can go.
 var extraStations = []station{
-	{"CC30", "Keppel", "Circle Line"},
-	{"CC31", "Cantonment", "Circle Line"},
-	{"CC32", "Prince Edward Road", "Circle Line"},
-	{"CC33", "Marina Bay", "Circle Line"},
-	{"CC34", "Bayfront", "Circle Line"},
+	{"CC30", "Keppel", circleLine},
+	{"CC31", "Cantonment", circleLine},
+	{"CC32", "Prince Edward Road", circleLine},
+	{"CC33", "Marina Bay", circleLine},
+	{"CC34", "Bayfront", circleLine},
 }
 
 // snapshotStations downloads the spreadsheet and writes its code, English
 // name and line columns, in LTA's order.
-func snapshotStations(ctx context.Context) error {
+func snapshotStations(ctx context.Context, _ string) error {
 	sheet, err := download(ctx, stationsURL)
 	if err != nil {
 		return err
@@ -97,7 +106,7 @@ func parseStations(raw []byte) ([]station, error) {
 	var out []station
 	for i := 1; i <= int(sh.MaxRow); i++ {
 		r := sh.Row(i)
-		s := station{code: strings.TrimSpace(r.Col(0)), name: strings.TrimSpace(r.Col(1)), line: strings.TrimSpace(r.Col(3))}
+		s := station{code: strings.TrimSpace(r.Col(colCode)), name: strings.TrimSpace(r.Col(colName)), line: strings.TrimSpace(r.Col(colLine))}
 		if s.code != "" {
 			out = append(out, s)
 		}
@@ -110,7 +119,7 @@ func download(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: downloadTimeout}).Do(req)
 	if err != nil {
 		return nil, err
 	}

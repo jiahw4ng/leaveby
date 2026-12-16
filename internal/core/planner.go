@@ -2,12 +2,16 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
 // ErrRoutingUnavailable means the routing request a search depends on
 // failed, so the user should try again later (UC01 7c).
 var ErrRoutingUnavailable = errors.New("routing service unavailable")
+
+// routingUnavailable wraps a failed request's error in ErrRoutingUnavailable.
+func routingUnavailable(err error) error { return fmt.Errorf("%w: %w", ErrRoutingUnavailable, err) }
 
 // Planner runs the planning algorithms. It holds no state of its own, so one
 // Planner can serve every user concurrently.

@@ -15,9 +15,17 @@ type Prefs struct {
 	FareType  string `json:"fare_type"` // adult, student, senior, workfare or disability
 }
 
-// DefaultPrefs are a new user's preferences, as UC05 specifies.
+// A new user's preferences, as UC05 specifies, and the users table's
+// column defaults.
+const (
+	defaultMaxWalkM  = 1000
+	defaultBufferMin = 10
+	defaultFareType  = "adult"
+)
+
+// DefaultPrefs are a new user's preferences: every mode on.
 func DefaultPrefs() Prefs {
-	return Prefs{BusOn: true, MRTOn: true, LRTOn: true, MaxWalkM: 1000, BufferMin: 10, FareType: "adult"}
+	return Prefs{BusOn: true, MRTOn: true, LRTOn: true, MaxWalkM: defaultMaxWalkM, BufferMin: defaultBufferMin, FareType: defaultFareType}
 }
 
 // AllModesOn reports whether bus, MRT and LRT are all on.

@@ -23,65 +23,89 @@ func toItineraries(resp *routingpb.ComputeRoutesResponse, q core.Query) []core.I
 // Only transit steps carry times. A walk step has just a distance and a
 // duration, and Google splits one walk into several steps, so consecutive
 // walk steps are merged into one walk leg and timed from the rides around
-// it: a walk before the first ride ends as it departs, so the user reaches
-// the stop just in time; any later walk starts as the ride before it
-// arrives. Waits at stops fall between legs. The route's own duration is not
-// used: it was 12 minutes longer than its steps on every Sungei Gedong route
-// tested.
+// it (see legBuilder). The route's own duration is not used: it was 12
+// minutes longer than its steps on every Sungei Gedong route tested.
 //
 // ok is false for a route with a transit step that has no times.
 func toItinerary(r *routingpb.Route, q core.Query) (core.Itinerary, bool) {
-	steps := lo.FlatMap(r.GetLegs(), func(l *routingpb.RouteLeg, _ int) []*routingpb.RouteLegStep { return l.GetSteps() })
-	var (
-		legs    []core.Leg
-		walk    *walkLeg
-		lastArr time.Time
-		rides   int
-	)
-	for _, s := range steps {
+	var b legBuilder
+	for _, s := range lo.FlatMap(r.GetLegs(), func(l *routingpb.RouteLeg, _ int) []*routingpb.RouteLegStep { return l.GetSteps() }) {
 		td := s.GetTransitDetails()
 		if td == nil {
-			walk = walk.add(s)
+			b.addWalkStep(s)
 			continue
 		}
-		ride, ok := rideLeg(s, td)
-		if !ok {
+		if !b.addRide(s, td) {
 			return core.Itinerary{}, false
 		}
-		if walk != nil {
-			legs = append(legs, walk.leg(lo.Ternary(rides == 0, ride.Start.Add(-walk.dur), lastArr)))
-			walk = nil
-		}
-		legs = append(legs, ride)
-		lastArr, rides = ride.End, rides+1
 	}
-	if walk != nil {
-		legs = append(legs, walk.leg(trailingWalkStart(walk, rides, lastArr, q)))
-	}
-	if len(legs) == 0 {
+	b.finish(q)
+	if len(b.legs) == 0 {
 		return core.Itinerary{}, false
 	}
-	start, end := legs[0].Start, legs[len(legs)-1].End
+	return b.itinerary(), true
+}
+
+// legBuilder turns a route's steps into legs, in order.
+//
+// A walk is placed once the next ride, or the route's end, is known: a walk
+// before the first ride ends as that ride departs, so the user reaches the
+// stop just in time; any later walk starts as the ride before it arrives.
+// Waits at stops fall between legs.
+type legBuilder struct {
+	legs        []core.Leg
+	walk        *walkLeg // walk steps not yet placed
+	rides       int
+	lastArrival time.Time // of the last ride
+}
+
+func (b *legBuilder) addWalkStep(s *routingpb.RouteLegStep) { b.walk = b.walk.add(s) }
+
+// addRide adds a transit step; false if it has no times.
+func (b *legBuilder) addRide(s *routingpb.RouteLegStep, td *routingpb.RouteLegStepTransitDetails) bool {
+	ride, ok := rideLeg(s, td)
+	if !ok {
+		return false
+	}
+	if b.walk != nil {
+		b.placeWalk(lo.Ternary(b.rides == 0, ride.Start.Add(-b.walk.dur), b.lastArrival))
+	}
+	b.legs = append(b.legs, ride)
+	b.rides++
+	b.lastArrival = ride.End
+	return true
+}
+
+// finish places the last walk: from the last ride's arrival, or, for a
+// walk-only route, from the query's own time.
+func (b *legBuilder) finish(q core.Query) {
+	if b.walk == nil {
+		return
+	}
+	switch {
+	case b.rides > 0:
+		b.placeWalk(b.lastArrival)
+	case !q.ArriveBy.IsZero():
+		b.placeWalk(q.ArriveBy.Add(-b.walk.dur))
+	default:
+		b.placeWalk(q.DepartAt)
+	}
+}
+
+func (b *legBuilder) placeWalk(start time.Time) {
+	b.legs = append(b.legs, b.walk.leg(start))
+	b.walk = nil
+}
+
+func (b *legBuilder) itinerary() core.Itinerary {
+	start, end := b.legs[0].Start, b.legs[len(b.legs)-1].End
 	return core.Itinerary{
 		Start:        start,
 		End:          end,
 		Duration:     end.Sub(start),
-		WalkDistance: lo.SumBy(legs, func(l core.Leg) float64 { return lo.Ternary(l.Transit, 0, l.Distance) }),
-		Transfers:    max(rides-1, 0),
-		Legs:         legs,
-	}, true
-}
-
-// trailingWalkStart times the last walk: from the last ride's arrival, or,
-// for a walk-only route, from the query's own time.
-func trailingWalkStart(w *walkLeg, rides int, lastArr time.Time, q core.Query) time.Time {
-	switch {
-	case rides > 0:
-		return lastArr
-	case !q.ArriveBy.IsZero():
-		return q.ArriveBy.Add(-w.dur)
-	default:
-		return q.DepartAt
+		WalkDistance: lo.SumBy(b.legs, func(l core.Leg) float64 { return lo.Ternary(l.Transit, 0, l.Distance) }),
+		Transfers:    max(b.rides-1, 0),
+		Legs:         b.legs,
 	}
 }
 

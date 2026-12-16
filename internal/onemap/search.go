@@ -11,6 +11,8 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
+const searchPath = "/api/common/elastic/search"
+
 // Search looks up a place name, postal code or address (UC07).
 //
 // OneMap's search is fuzzy ("Bedpk" finds Bedok; "Bedok" finds 866 places), so
@@ -23,7 +25,7 @@ func (c *Client) Search(ctx context.Context, query string) (places []core.Place,
 		"getAddrDetails": {"Y"}, // include address and postal code
 		"pageNum":        {"1"},
 	}
-	body, err := c.get(ctx, "search", "/api/common/elastic/search", q)
+	body, err := c.get(ctx, "search", searchPath, q)
 	if err != nil {
 		return nil, 0, err
 	}

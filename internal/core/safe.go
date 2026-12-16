@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -40,9 +39,10 @@ func (pl Planner) SafeDeparture(ctx context.Context, res SearchResult, routeKey 
 	t := newTrip(from, to, p)
 	again := pl.fetch(ctx, t, t.arriveBy(safeBy))
 	if again.err != nil {
-		return Itinerary{}, false, fmt.Errorf("%w: %w", ErrRoutingUnavailable, again.err)
+		return Itinerary{}, false, routingUnavailable(again.err)
 	}
-	it, ok = chosenOrLatest(latestPerRoute(dedupe(slices.Concat(res.Pool, again.itineraries)), safeBy), routeKey)
+	pool := dedupe(slices.Concat(res.Pool, again.itineraries))
+	it, ok = chosenOrLatest(latestPerRoute(pool, safeBy), routeKey)
 	return it, ok, nil
 }
 

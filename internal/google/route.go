@@ -24,6 +24,12 @@ const fieldMask = "routes.legs.steps.travelMode," +
 	"routes.legs.steps.endLocation," +
 	"routes.legs.steps.transitDetails"
 
+const (
+	fieldMaskHeader = "X-Goog-FieldMask"
+	languageCode    = "en"
+	regionCode      = "SG" // biases place and transit data to Singapore
+)
+
 // Plan implements core.Router.
 //
 // It asks for alternative routes, which returns up to 6 itineraries: several
@@ -33,7 +39,7 @@ func (c *Client) Plan(ctx context.Context, q core.Query) ([]core.Itinerary, erro
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	c.calls.Add(1)
-	resp, err := c.routes.ComputeRoutes(callctx.SetHeaders(ctx, "X-Goog-FieldMask", fieldMask), request(q))
+	resp, err := c.routes.ComputeRoutes(callctx.SetHeaders(ctx, fieldMaskHeader, fieldMask), request(q))
 	if err != nil {
 		return nil, fmt.Errorf("google computeRoutes: %w", err)
 	}
@@ -47,8 +53,8 @@ func request(q core.Query) *routingpb.ComputeRoutesRequest {
 		Destination:              waypoint(q.To),
 		TravelMode:               routingpb.RouteTravelMode_TRANSIT,
 		ComputeAlternativeRoutes: true,
-		LanguageCode:             "en",
-		RegionCode:               "SG",
+		LanguageCode:             languageCode,
+		RegionCode:               regionCode,
 		Units:                    routingpb.Units_METRIC,
 	}
 	if q.ArriveBy.IsZero() {

@@ -9,6 +9,18 @@ import (
 
 // Parsing of OneMap's place names, as search returns them in upper case.
 
+// stationName is a station's name without line codes, upper case, e.g.
+// "SERANGOON MRT STATION". Empty means "not a station".
+type stationName string
+
+// withCodes appends line codes: "SERANGOON MRT STATION (CC13 / NE12)".
+func (s stationName) withCodes(codes []string) string {
+	if len(codes) == 0 {
+		return string(s)
+	}
+	return string(s) + " (" + strings.Join(codes, " / ") + ")"
+}
+
 var (
 	// exitRe matches an exit entry, capturing its station:
 	// "PUNGGOL MRT STATION EXIT A", "PUNGGOL COAST MRT STATION EXIT 1".

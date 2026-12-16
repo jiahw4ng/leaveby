@@ -17,8 +17,7 @@ func PassesFilters(it Itinerary, p Prefs) bool {
 	return withinWalkLimit(it, p) && PassesModeFilter(it, p)
 }
 
-// PassesModeFilter applies filter 4 alone. The search also uses it to decide
-// whether a transit request left anything usable (see fetch).
+// PassesModeFilter applies filter 4 alone; overWalkLimit uses it too.
 func PassesModeFilter(it Itinerary, p Prefs) bool {
 	return lo.EveryBy(it.TransitLegs(), func(l Leg) bool { return p.allowsLegMode(l.Mode) })
 }

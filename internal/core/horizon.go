@@ -14,6 +14,9 @@ var (
 	ErrBeyondHorizon = errors.New("arrival must be today or tomorrow")
 )
 
+// horizonDays is how many days ahead an arrival may be: today and tomorrow.
+const horizonDays = 2
+
 // CheckHorizon is itinerary filter 1, applied before any routing call: the
 // arrival must be in the future and fall today or tomorrow in now's zone.
 //
@@ -24,7 +27,7 @@ func CheckHorizon(now, arriveBy time.Time) error {
 	if !arriveBy.After(now) {
 		return ErrArrivalPassed
 	}
-	if !arriveBy.Before(startOfDay(now, 2)) {
+	if !arriveBy.Before(startOfDay(now, horizonDays)) {
 		return ErrBeyondHorizon
 	}
 	return nil

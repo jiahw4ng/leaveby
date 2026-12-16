@@ -4,15 +4,18 @@
 // train disruption check work on codes.
 //
 // It holds LTA DataMall snapshots, embedded in the binary and refreshed by
-// cmd/ltasnapshot (bus_stops.csv, bus_routes.csv), plus a station table kept
-// by hand (stations.csv). No I/O at runtime.
+// cmd/ltasnapshot (make lta-data). No I/O at runtime:
 //
-// stations.csv is LTA's "Train Station Codes and Chinese Names" (DataMall
-// static data, Geospatial; the copy dated 27 Jan 2025), plus the open
-// stations it lacks (Circle Line stage 6, CC30-CC34), both written by
-// cmd/ltasnapshot. A station missing from the table shows up as a train leg
-// whose stations passed disagree with Google's stop count; the tests check
-// this on real legs. Repeated codes are ignored.
+//   - bus_stops.csv and bus_routes.csv, from the DataMall API;
+//   - stations.csv, LTA's "Train Station Codes and Chinese Names" (DataMall
+//     static data, Geospatial; the copy dated 27 Jan 2025), plus the open
+//     stations it lacks (Circle Line stage 6, CC30-CC34). A station missing
+//     from it shows up as a train leg whose stations passed disagree with
+//     Google's stop count; the tests check this on real legs.
+//
+// The files: data.go loads the snapshot, bus.go and station.go match bus
+// and train legs, enrich.go applies them to itineraries, and border.go
+// drops itineraries that leave Singapore.
 package transitdata
 
 import (
@@ -28,6 +31,30 @@ import (
 
 //go:embed data/bus_stops.csv data/bus_routes.csv data/stations.csv
 var files embed.FS
+
+// bus_stops.csv columns.
+const (
+	stopCode = iota
+	stopDescription
+	_ // road
+	stopLat
+	stopLng
+)
+
+// bus_routes.csv columns.
+const (
+	routeService = iota
+	routeDirection
+	_ // sequence: rows come sorted by it
+	routeStopCode
+	routeDistanceKm
+)
+
+// stations.csv columns; the third, line, is not used.
+const (
+	stationCode = iota
+	stationName
+)
 
 // Data is the loaded snapshot. It is read-only, so one Data can serve every
 // request concurrently.
@@ -91,58 +118,70 @@ func Load() (*Data, error) {
 
 func (d *Data) loadStops() error {
 	return eachRecord("bus_stops.csv", func(r []string) error {
-		lat, err1 := strconv.ParseFloat(r[3], 64)
-		lng, err2 := strconv.ParseFloat(r[4], 64)
-		if err1 != nil || err2 != nil {
-			return fmt.Errorf("bus stop %s: bad location", r[0])
+		lat, errLat := strconv.ParseFloat(r[stopLat], 64)
+		lng, errLng := strconv.ParseFloat(r[stopLng], 64)
+		if errLat != nil || errLng != nil {
+			return fmt.Errorf("bus stop %s: bad location", r[stopCode])
 		}
-		d.stops[r[0]] = busStop{code: r[0], description: r[1], latLng: core.LatLng{Lat: lat, Lng: lng}}
+		d.stops[r[stopCode]] = busStop{code: r[stopCode], description: r[stopDescription], latLng: core.LatLng{Lat: lat, Lng: lng}}
 		return nil
 	})
 }
 
 // loadRoutes reads bus_routes.csv, which is sorted by service, direction
-// and sequence. Stops missing from bus_stops.csv are skipped.
+// and sequence: each change of service or direction starts a new
+// direction. Stops missing from bus_stops.csv are skipped.
 func (d *Data) loadRoutes() error {
 	var service, dir string
 	return eachRecord("bus_routes.csv", func(r []string) error {
-		s, ok := d.stops[r[3]]
+		s, ok := d.stops[r[routeStopCode]]
 		if !ok {
 			return nil
 		}
-		stop := routeStop{busStop: s, km: math.NaN()}
-		if r[4] != "" {
-			km, err := strconv.ParseFloat(r[4], 64)
-			if err != nil {
-				return fmt.Errorf("bus route %s: bad distance %q", r[0], r[4])
-			}
-			stop.km = km
+		km, err := parseKm(r[routeDistanceKm])
+		if err != nil {
+			return fmt.Errorf("bus route %s: %w", r[routeService], err)
 		}
-		dirs := d.services[r[0]]
-		if r[0] != service || r[1] != dir {
-			service, dir = r[0], r[1]
+		dirs := d.services[r[routeService]]
+		if r[routeService] != service || r[routeDirection] != dir {
+			service, dir = r[routeService], r[routeDirection]
 			dirs = append(dirs, nil)
 		}
-		dirs[len(dirs)-1] = append(dirs[len(dirs)-1], stop)
-		d.services[r[0]] = dirs
+		dirs[len(dirs)-1] = append(dirs[len(dirs)-1], routeStop{busStop: s, km: km})
+		d.services[service] = dirs
 		return nil
 	})
 }
 
+// parseKm reads a BusRoutes distance; empty is NaN, as a few rows have none.
+func parseKm(s string) (float64, error) {
+	if s == "" {
+		return math.NaN(), nil
+	}
+	km, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0, fmt.Errorf("bad distance %q", s)
+	}
+	return km, nil
+}
+
+// loadStations reads stations.csv. A repeated code keeps its first row.
 func (d *Data) loadStations() error {
 	seen := map[string]bool{}
 	return eachRecord("stations.csv", func(r []string) error {
-		if seen[r[0]] {
-			return nil // a hand-added row LTA's file now has too
+		if seen[r[stationCode]] {
+			return nil
 		}
-		seen[r[0]] = true
-		s := newStation(r[0], r[1])
-		d.stations[normaliseStation(s.name)] = append(d.stations[normaliseStation(s.name)], s)
+		seen[r[stationCode]] = true
+		s := newStation(r[stationCode], r[stationName])
+		key := normaliseStation(s.name)
+		d.stations[key] = append(d.stations[key], s)
 		d.byPrefix[s.prefix] = append(d.byPrefix[s.prefix], s)
 		return nil
 	})
 }
 
+// newStation splits a code into its letters and number: NE12 is NE and 12.
 func newStation(code, name string) station {
 	i := len(code)
 	for i > 0 && code[i-1] >= '0' && code[i-1] <= '9' {

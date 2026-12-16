@@ -45,8 +45,7 @@ func newHTTPClient() *retryablehttp.Client {
 }
 
 // APIError is an unsuccessful OneMap response. Message is OneMap's own
-// "error" or "message" text, e.g. "numItineraries must be between 1 and 3
-// (inclusive)." for a 400.
+// "error" or "message" text, or the status text when it sends neither.
 type APIError struct {
 	Status  int
 	Message string
@@ -115,7 +114,7 @@ func (c *Client) do(ctx context.Context, method, pathAndQuery string, body []byt
 	return resp.StatusCode, raw, err
 }
 
-// errorMessage extracts OneMap's error text: routing errors use "error",
+// errorMessage extracts OneMap's error text: most endpoints use "error",
 // auth failures use "message".
 func errorMessage(status int, body []byte) string {
 	var e struct {

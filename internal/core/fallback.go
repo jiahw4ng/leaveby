@@ -2,10 +2,7 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"time"
-
-	"github.com/samber/lo"
 )
 
 // MissedDepartAt is when UC04 looks for the next option: 1 minute after the
@@ -34,12 +31,9 @@ type FallbackResult struct {
 // leave-latest route. Otherwise Fallback costs one routing request.
 func (pl Planner) Fallback(ctx context.Context, s SearchResult, from, to LatLng, departAt, arriveBy time.Time, p Prefs) (FallbackResult, error) {
 	t := newTrip(from, to, p)
-	q := t.departAt(departAt)
-	var res fetchResult
-	if a, ok := lo.Find(s.Answers, func(a Answer) bool { return sameQuery(a.Query, q) }); ok {
-		res = pl.sortAnswer(t, a)
-	} else if res = pl.fetch(ctx, t, q); res.err != nil {
-		return FallbackResult{}, fmt.Errorf("%w: %w", ErrRoutingUnavailable, res.err)
+	res := pl.reuseOrFetch(ctx, t, t.departAt(departAt), s.Answers)
+	if res.err != nil {
+		return FallbackResult{}, routingUnavailable(res.err)
 	}
 	it, ok := earliestArrival(res.itineraries)
 	if !ok {

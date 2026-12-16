@@ -8,28 +8,37 @@ import (
 
 // Conversions between OneMap's wire formats and core's types.
 
-// formatLatLng writes "lat,lng" with 6 decimal places (about 0.1 m), well
-// past the accuracy routing needs.
+const (
+	// nilValue is what OneMap sends for a missing value.
+	nilValue = "NIL"
+	// latLngDecimals writes coordinates to about 0.1 m, well past the
+	// accuracy routing needs.
+	latLngDecimals = 6
+)
+
+// formatLatLng writes "lat,lng".
 func formatLatLng(p core.LatLng) string {
-	return strconv.FormatFloat(p.Lat, 'f', 6, 64) + "," + strconv.FormatFloat(p.Lng, 'f', 6, 64)
+	return formatDegrees(p.Lat) + "," + formatDegrees(p.Lng)
 }
 
+func formatDegrees(d float64) string { return strconv.FormatFloat(d, 'f', latLngDecimals, 64) }
+
 // parseLatLng parses search and geocode coordinates, which come as strings.
-func parseLatLng(lat, lng string) (core.LatLng, error) {
-	la, err := strconv.ParseFloat(lat, 64)
+func parseLatLng(latText, lngText string) (core.LatLng, error) {
+	lat, err := strconv.ParseFloat(latText, 64)
 	if err != nil {
 		return core.LatLng{}, err
 	}
-	lo, err := strconv.ParseFloat(lng, 64)
+	lng, err := strconv.ParseFloat(lngText, 64)
 	if err != nil {
 		return core.LatLng{}, err
 	}
-	return core.LatLng{Lat: la, Lng: lo}, nil
+	return core.LatLng{Lat: lat, Lng: lng}, nil
 }
 
 // orEmpty maps OneMap's "NIL" placeholder to "".
 func orEmpty(s string) string {
-	if s == "NIL" {
+	if s == nilValue {
 		return ""
 	}
 	return s
