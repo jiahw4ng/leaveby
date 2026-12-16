@@ -2,30 +2,29 @@ package core
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
 const (
 	// maxRefines caps the extra requests refine may make. In live tests one
-	// was always enough; the cap keeps a misbehaving answer from looping.
+	// was always enough; the cap keeps a misbehaving router from looping.
 	maxRefines = 3
 	// refineStep is how long after the latest departure found refine asks.
 	refineStep = time.Minute
 )
 
-// refine looks for a departure later than the latest on-time one the search
-// found, by asking OneMap about departures just after it
+// refine checks for a departure later than the latest on-time one found,
+// by asking about departures just after it.
 //
-// It is needed because each OneMap answer holds only its few preferred
-// routes, not every run, so a later run that still arrives on time can be
-// missing from every answer of the search. Live examples: Serangoon to
-// Punggol, where the search found a bus-then-NE run leaving 14:34:32 but a
-// walk to the same NE train leaving 14:35:49 also works; and Bartley to
-// Oasis, where asking for runs after 12:22:58 skipped the CC run leaving
-// 12:27:02 and arriving on time. In both, one question "what leaves 1 minute
-// after the latest departure?" returned the later run.
+// Google's arrive-by answer held the latest on-time run on every trip tested
+// (16 Dec 2026), so this usually costs one request that finds nothing later.
+// It stays because the answer is not guaranteed: it holds only the runs of
+// the few routes Google prefers, and with OneMap a later on-time run was
+// regularly missing (Serangoon to Punggol: a 14:35:49 walk to the NE train
+// beat the 14:34:32 bus-then-NE run the search had found).
 //
-// So, until the cap: ask about departures `refineStep` after the latest
+// So, until the cap: ask about departures refineStep after the latest
 // on-time departure; if the answer holds a later on-time run, it becomes the
 // latest and refine asks again; otherwise it stops. A failed request also
 // stops it, keeping what the search already found.
@@ -39,7 +38,7 @@ func (pl Planner) refine(ctx context.Context, t trip, arriveBy time.Time, f foun
 		if !ok {
 			return f // nothing on time: nothing to improve on
 		}
-		res := pl.fetch(ctx, t, latest.Start.Add(refineStep))
+		res := pl.fetch(ctx, t, t.departAt(latest.Start.Add(refineStep)))
 		if res.err != nil {
 			return f
 		}
@@ -57,15 +56,15 @@ type found struct {
 	overWalk []Itinerary // failing only on walking distance
 }
 
-func foundIn(results []fetchResult) found {
-	return found{usable: dedupe(itinerariesOf(results)), overWalk: dedupe(overWalkOf(results))}
+func foundIn(r fetchResult) found {
+	return found{usable: dedupe(r.itineraries), overWalk: dedupe(r.overWalk)}
 }
 
-// add merges one more request's itineraries.
+// add merges one more request's itineraries. A failed request adds nothing.
 func (f found) add(r fetchResult) found {
 	return found{
-		usable:   dedupe(append(f.usable, r.itineraries...)),
-		overWalk: dedupe(append(f.overWalk, r.overWalk...)),
+		usable:   dedupe(slices.Concat(f.usable, r.itineraries)),
+		overWalk: dedupe(slices.Concat(f.overWalk, r.overWalk)),
 	}
 }
 

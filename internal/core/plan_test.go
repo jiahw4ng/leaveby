@@ -27,7 +27,7 @@ func TestPlan_FiltersExclude(t *testing.T) {
 		First: at(t, "06:00"), Every: 10 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
 	}
 	slowRail := coretest.Route{
-		Legs:  []coretest.Leg{{Mode: core.LegSubway, Service: "NS", From: "NS1", To: "NS9", Ride: 90 * time.Minute}},
+		Legs:  []coretest.Leg{{Mode: core.LegMRT, Service: "NS", From: "NS1", To: "NS9", Ride: 90 * time.Minute}},
 		First: at(t, "06:00"), Every: 5 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
 	}
 	p := core.DefaultPrefs()
@@ -47,7 +47,7 @@ func TestPlan_NoRoute(t *testing.T) {
 		First: at(t, "06:00"), Every: 10 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
 	}
 	slowRail := coretest.Route{
-		Legs:  []coretest.Leg{{Mode: core.LegSubway, Service: "NS", From: "NS1", To: "NS9", Ride: 70 * time.Minute}},
+		Legs:  []coretest.Leg{{Mode: core.LegMRT, Service: "NS", From: "NS1", To: "NS9", Ride: 70 * time.Minute}},
 		First: at(t, "06:00"), Every: 5 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
 	}
 
@@ -59,7 +59,9 @@ func TestPlan_NoRoute(t *testing.T) {
 		require.True(t, res.HasEarliest)
 		// Leave 07:35, board the 07:40 bus, arrive 08:30.
 		require.Equal(t, at(t, "08:30"), res.Earliest.End)
-		require.Len(t, r.Calls(), 1, "every request time is in the past, so all move to now and collapse into the probe")
+		// Every on-time run has left, so the search also asks for runs
+		// leaving now: that is where the earliest arrival comes from.
+		require.Equal(t, []call{arriveByCall(at(t, "08:00")), departAtCall(at(t, "07:30"))}, calls(r))
 	})
 
 	t.Run("a mode off", func(t *testing.T) {
@@ -70,7 +72,7 @@ func TestPlan_NoRoute(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, core.PlanNoRoute, res.Kind)
 		require.Equal(t, at(t, "08:30"), res.Earliest.End, "earliest across both searches: the bus")
-		require.Contains(t, distinctModes(r.Calls()), core.ModeTransit, "searched again with all modes")
+		require.True(t, r.Calls()[len(r.Calls())-1].Modes.All(), "searched again with all modes")
 	})
 }
 
@@ -108,13 +110,13 @@ func TestSafeDeparture(t *testing.T) {
 	t.Run("by searching again", func(t *testing.T) {
 		r, pl, res := search(t)
 		p := core.DefaultPrefs()
-		p.BufferMin = 15 // arrive by 12:45; 146's 11:55:54 run is not in the pool
+		p.BufferMin = 25 // arrive by 12:35; 146's 11:43:54 run is not in the pool
 		it, ok, err := pl.SafeDeparture(ctx, res, r146.Key(), home, dest, p)
 		require.NoError(t, err)
 		require.True(t, ok)
-		require.Equal(t, at(t, "11:55:54"), it.Start)
-		require.Equal(t, at(t, "12:36:14"), it.End)
-		require.NotEmpty(t, r.Calls())
+		require.Equal(t, at(t, "11:43:54"), it.Start)
+		require.Equal(t, at(t, "12:24:14"), it.End)
+		require.Equal(t, arriveByCall(at(t, "12:35")), calls(r)[0])
 	})
 
 	t.Run("chosen route absent falls back to leave latest", func(t *testing.T) {
@@ -153,7 +155,7 @@ func TestFallback(t *testing.T) {
 	t.Run("services ended for the night", func(t *testing.T) {
 		last := r158
 		last.Last = on(t, 16, "23:30")
-		walk := coretest.Route{WalkTo: 83 * time.Minute, Walk: 6900} // OneMap's only answer at 2 AM
+		walk := coretest.Route{WalkTo: 83 * time.Minute, Walk: 6900} // the only answer at 2 AM
 		pl := planner(coretest.NewRouter(last, walk), on(t, 17, "01:00"))
 		got, err := pl.Fallback(ctx, home, dest, on(t, 17, "01:30"), on(t, 17, "02:00"), core.DefaultPrefs())
 		require.NoError(t, err)
@@ -176,7 +178,7 @@ func longTrip(t *testing.T) coretest.Route {
 	return coretest.Route{
 		Legs: []coretest.Leg{
 			{Mode: core.LegBus, Service: "95", From: "16009", To: "11361", Ride: 30 * time.Minute},
-			{Mode: core.LegSubway, Service: "EW", From: "EW21", To: "EW4", Ride: 50 * time.Minute},
+			{Mode: core.LegMRT, Service: "EW", From: "EW21", To: "EW4", Ride: 50 * time.Minute},
 			{Mode: core.LegBus, Service: "35", From: "96041", To: "97231", Ride: 20 * time.Minute},
 		},
 		First: at(t, "06:02"), Every: 15 * time.Minute,
@@ -198,15 +200,16 @@ func TestPlan_WalkExceeds(t *testing.T) {
 	require.Equal(t, 1466, res.Prefs.MaxWalkM, "limit raised to cover the offered route")
 	require.True(t, res.Prefs.AllModesOn())
 
-	// D comes from the over-walk probe result (2h07), not the 60-minute
-	// default, so the window starts at 13:00 - 2:07 - 0:20 = 10:33.
-	require.Contains(t, departAts(r.Calls()), at(t, "10:33"))
-	require.Len(t, r.Calls(), 6, "5 plus one refine; no second search when all modes are on")
+	// The over-walk run is refined (from 10:41); no second search, as all
+	// modes are on.
+	require.Equal(t, []call{arriveByCall(at(t, "13:00")), departAtCall(at(t, "10:41"))}, calls(r))
 }
 
 func TestPlan_WalkExceeds_SafeDepartureUsesRelaxedPrefs(t *testing.T) {
 	trip := longTrip(t)
-	pl := planner(coretest.NewRouter(trip), at(t, "09:00"))
+	r := coretest.NewRouter(trip)
+	r.MaxPerCall = 1 // keep earlier runs out of the pool, so safe departure searches again
+	pl := planner(r, at(t, "09:00"))
 	ctx := context.Background()
 
 	res, err := pl.Plan(ctx, home, dest, at(t, "13:00"), core.DefaultPrefs())
@@ -249,7 +252,7 @@ func TestPlan_ModesRelaxedBeforeWalk(t *testing.T) {
 		First: at(t, "06:00"), Every: 10 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
 	}
 	longWalkRail := coretest.Route{
-		Legs:  []coretest.Leg{{Mode: core.LegSubway, Service: "NS", From: "NS1", To: "NS9", Ride: 20 * time.Minute}},
+		Legs:  []coretest.Leg{{Mode: core.LegMRT, Service: "NS", From: "NS1", To: "NS9", Ride: 20 * time.Minute}},
 		First: at(t, "06:00"), Every: 5 * time.Minute, WalkTo: 15 * time.Minute, Walk: 1400,
 	}
 	p := core.DefaultPrefs()

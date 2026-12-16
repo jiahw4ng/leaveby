@@ -17,8 +17,9 @@ var (
 // CheckHorizon is itinerary filter 1, applied before any routing call: the
 // arrival must be in the future and fall today or tomorrow in now's zone.
 //
-// OneMap accepts dates up to a year ahead but answers them with today's
-// timetable, so anything further out would be silently wrong.
+// The design keeps planning to today and tomorrow (US1). Routers do accept
+// later dates (Google up to 100 days ahead), but OneMap answered those with
+// today's timetable, and timetables far ahead are least reliable.
 func CheckHorizon(now, arriveBy time.Time) error {
 	if !arriveBy.After(now) {
 		return ErrArrivalPassed

@@ -1,9 +1,11 @@
-// Command try runs the core planner against real OneMap data, for checking
-// latest departures by hand before the bot exists.
+// Command try runs the core planner against real data, for checking latest
+// departures by hand before the bot exists: OneMap finds the places, Google
+// Routes plans the routes.
 //
 //	go run ./cmd/try -from "Bartley MRT" -to "Oasis LRT" -arrive 13:00 -tomorrow
 //
-// Places can be search text or "lat,lng". Credentials come from .env.
+// Places can be search text or "lat,lng". Credentials come from .env:
+// ONEMAP_EMAIL, ONEMAP_PASSWORD and GOOGLE_MAPS_API_KEY.
 package main
 
 import (
@@ -17,11 +19,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
+	"github.com/jiahw4ng/leaveby/internal/google"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 )
 
@@ -43,8 +45,8 @@ func run() error {
 		noLRT    = flag.Bool("nolrt", false, "turn LRT off")
 		maxWalk  = flag.Int("maxwalk", 1000, "maximum walking distance, metres")
 		buffer   = flag.Int("buffer", 10, "buffer, minutes")
-		record   = flag.String("record", "", "directory to save raw OneMap responses in")
-		envFile  = flag.String("env", ".env", "file with ONEMAP_EMAIL and ONEMAP_PASSWORD")
+		record   = flag.String("record", "", "directory to save raw OneMap search responses in")
+		envFile  = flag.String("env", ".env", "file with ONEMAP_EMAIL, ONEMAP_PASSWORD and GOOGLE_MAPS_API_KEY")
 	)
 	flag.Parse()
 	if *from == "" || *to == "" || *arrive == "" {
@@ -57,6 +59,10 @@ func run() error {
 	email, password := os.Getenv("ONEMAP_EMAIL"), os.Getenv("ONEMAP_PASSWORD")
 	if email == "" || password == "" {
 		return errors.New("ONEMAP_EMAIL and ONEMAP_PASSWORD must be set")
+	}
+	apiKey := os.Getenv("GOOGLE_MAPS_API_KEY")
+	if apiKey == "" {
+		return errors.New("GOOGLE_MAPS_API_KEY must be set")
 	}
 
 	now := clock.Real{}.Now()
@@ -71,30 +77,24 @@ func run() error {
 	arriveBy := time.Date(now.Year(), now.Month(), now.Day()+day, hm.Hour(), hm.Minute(), 0, 0, clock.SGT)
 
 	om := onemap.New(email, password, nil)
-	var routeCalls atomic.Int64
-	om.Record = func(kind string, q url.Values, body []byte) {
-		if kind == "route" {
-			routeCalls.Add(1)
-		}
-		if *record == "" {
-			return
-		}
-		name := kind
-		if kind == "route" {
-			name = fmt.Sprintf("route-%s-%s", strings.ToLower(q.Get("mode")), strings.ReplaceAll(q.Get("time"), ":", ""))
-		}
-		path := filepath.Join(*record, name+".json")
-		if err := os.WriteFile(path, body, 0o644); err != nil {
-			fmt.Fprintln(os.Stderr, "record:", err)
-		}
-	}
 	if *record != "" {
 		if err := os.MkdirAll(*record, 0o755); err != nil {
 			return err
 		}
+		om.Record = func(kind string, q url.Values, body []byte) {
+			name := kind + "-" + strings.NewReplacer(" ", "_", "/", "_").Replace(q.Get("searchVal"))
+			if err := os.WriteFile(filepath.Join(*record, name+".json"), body, 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, "record:", err)
+			}
+		}
 	}
 
 	ctx := context.Background()
+	router, err := google.New(ctx, apiKey)
+	if err != nil {
+		return err
+	}
+	defer router.Close()
 	start, err := resolve(ctx, om, *from)
 	if err != nil {
 		return fmt.Errorf("-from: %w", err)
@@ -116,13 +116,13 @@ func run() error {
 	fmt.Printf("Arrive by %s   (now %s)\n", arriveBy.Format("Mon 2 Jan 15:04"), now.Format("15:04:05"))
 	fmt.Printf("Prefs     bus %v, MRT %v, LRT %v, max walk %d m, buffer %d min\n\n", p.BusOn, p.MRTOn, p.LRTOn, p.MaxWalkM, p.BufferMin)
 
-	pl := core.Planner{Router: om, Clock: clock.Real{}}
+	pl := core.Planner{Router: router, Clock: clock.Real{}}
 	t0 := time.Now()
 	res, err := pl.Plan(ctx, start.LatLng, end.LatLng, arriveBy, p)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Search took %s, %d OneMap routing requests, %d distinct itineraries pooled\n\n", time.Since(t0).Round(time.Millisecond), routeCalls.Load(), len(res.Search.Pool))
+	fmt.Printf("Search took %s, %d Google routing requests, %d distinct itineraries pooled\n\n", time.Since(t0).Round(time.Millisecond), router.Calls(), len(res.Search.Pool))
 
 	switch res.Kind {
 	case core.PlanNoRoute:
@@ -151,8 +151,8 @@ func run() error {
 		for j, l := range o.Labels {
 			labels[j] = strings.ReplaceAll(string(l), "_", " ")
 		}
-		fmt.Printf(" %d. [%s]\n    leave %s, arrive %s, %s, walk %.0f m, %d transfer(s), OneMap fare %s\n    %s\n",
-			i+1, strings.Join(labels, ", "), hhmmss(it.Start), hhmmss(it.End), it.Duration.Round(time.Minute), it.WalkDistance, it.Transfers, fareText(it.OneMapFare), describe(it))
+		fmt.Printf(" %d. [%s]\n    leave %s, arrive %s, %s, walk %.0f m, %d transfer(s)\n    %s\n",
+			i+1, strings.Join(labels, ", "), hhmmss(it.Start), hhmmss(it.End), it.Duration.Round(time.Minute), it.WalkDistance, it.Transfers, describe(it))
 	}
 
 	fmt.Println("\nAll on-time routes (latest run of each):")
@@ -183,7 +183,7 @@ func run() error {
 	default:
 		fmt.Printf("  if missed: next option leaves %s, arrives %s, %s late  %s\n", hhmmss(fb.Itinerary.Start), hhmmss(fb.Itinerary.End), fb.Late.Round(time.Second), describe(fb.Itinerary))
 	}
-	fmt.Printf("\nTotal OneMap routing requests: %d\n", routeCalls.Load())
+	fmt.Printf("\nTotal Google routing requests: %d\nRoutes: Google Maps\n", router.Calls())
 	return nil
 }
 
@@ -234,10 +234,10 @@ func describe(it core.Itinerary) string {
 		switch l.Mode {
 		case core.LegBus:
 			name = "Bus " + name
-		case core.LegTram:
+		case core.LegLRT:
 			name += " (LRT)"
 		}
-		parts = append(parts, fmt.Sprintf("%s %s>%s", name, l.From.Code, l.To.Code))
+		parts = append(parts, fmt.Sprintf("%s %s > %s", name, stopName(l.From), stopName(l.To)))
 	}
 	if len(parts) == 0 {
 		return "walk only"
@@ -245,14 +245,12 @@ func describe(it core.Itinerary) string {
 	return strings.Join(parts, " | ")
 }
 
-func fareText(s string) string {
-	if s == "" {
-		return "n/a"
+// stopName shows a stop's LTA code when it has one, else Google's name.
+func stopName(s core.Stop) string {
+	if s.Code != "" {
+		return s.Code
 	}
-	if _, err := strconv.ParseFloat(s, 64); err == nil {
-		return "$" + s
-	}
-	return s
+	return s.Name
 }
 
 func hhmm(t time.Time) string   { return t.In(clock.SGT).Format("15:04") }

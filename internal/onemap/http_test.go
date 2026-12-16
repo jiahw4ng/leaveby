@@ -111,7 +111,7 @@ func TestGet_Records(t *testing.T) {
 	c := newTestClient(t, f)
 	var got []string
 	c.Record = func(kind string, _ url.Values, body []byte) { got = append(got, kind+" "+string(body)) }
-	_, err := c.get(context.Background(), "route", "/x", url.Values{})
+	_, err := c.get(context.Background(), "search", "/x", url.Values{})
 	require.NoError(t, err)
-	require.Equal(t, []string{`route {"a":1}`}, got)
+	require.Equal(t, []string{`search {"a":1}`}, got)
 }

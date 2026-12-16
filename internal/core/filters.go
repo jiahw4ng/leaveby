@@ -2,15 +2,15 @@ package core
 
 import "github.com/samber/lo"
 
-// OneMap enforces none of the user's limits reliably (it ignores
-// maxWalkDistance, and after the last train returns multi-kilometre walks), so
-// core checks every itinerary itself after each call. Filter 1, the planning
+// The router enforces none of the user's limits reliably (Google suggests
+// 2 km walks and may use modes a request does not allow), so core checks
+// every itinerary itself after each call. Filter 1, the planning
 // horizon, runs before any call; see CheckHorizon.
 
 // PassesFilters applies itinerary filters 2-4:
 //
 //  2. A walk-only itinerary counts only if its walk is within the maximum
-//     (after the last bus OneMap offers e.g. a 6.9 km walk).
+//     (after the last bus a router may offer e.g. a 6.9 km walk).
 //  3. The total walk must be within the user's maximum.
 //  4. Every transit leg must be on a mode the user has on.
 func PassesFilters(it Itinerary, p Prefs) bool {

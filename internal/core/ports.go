@@ -6,26 +6,44 @@ import (
 )
 
 // This file declares everything core needs from the outside world. Adapters
-// (internal/onemap, internal/lta) implement these; coretest fakes them.
+// (internal/google, internal/lta) implement these; coretest fakes them.
 
-// Mode is the OneMap routing mode sent with a request. OneMap expands each
-// into a set of leg modes, so the choice decides which routes can come back
-// (see chooseMode).
-type Mode string
+// Modes are the vehicle types a routing request allows.
+type Modes struct {
+	Bus, MRT, LRT bool
+}
 
-const (
-	ModeTransit Mode = "transit" // TRANSIT,WALK: bus, MRT and LRT
-	ModeBus     Mode = "bus"     // BUS,WALK
-	ModeRail    Mode = "rail"    // TRAM,RAIL,SUBWAY,...: MRT and LRT
-)
+// All reports whether every mode is allowed.
+func (m Modes) All() bool { return m.Bus && m.MRT && m.LRT }
 
-// Router plans public transport itineraries (OneMap routing).
+// Query is one routing request. Exactly one of ArriveBy and DepartAt is set.
+type Query struct {
+	From, To LatLng
+	// ArriveBy asks for runs arriving by then. The answer holds the latest
+	// such run of each route the router prefers, and often earlier runs too.
+	ArriveBy time.Time
+	// DepartAt asks for runs leaving at or after then.
+	DepartAt time.Time
+	Modes    Modes
+}
+
+// At returns the query's time: ArriveBy, or DepartAt if ArriveBy is unset.
+func (q Query) At() time.Time {
+	if !q.ArriveBy.IsZero() {
+		return q.ArriveBy
+	}
+	return q.DepartAt
+}
+
+// Router plans public transport itineraries (Google Routes API).
 //
-// OneMap doesn't support arrive-by requests, so the router only searches forwards. It
-// returns, for each of up to 3 routes it prefers, a run departing at or after
-// departAt; it may leave routes or runs out from one call to the next.
+// Google returns up to 6 itineraries per request, mixing different routes
+// and runs of the same route at different times, in no particular order. It
+// may use modes the query does not allow and walk any distance, so core
+// filters every answer itself. Its arrive-by answers can include runs that
+// have already left; core drops those too.
 type Router interface {
-	Plan(ctx context.Context, from, to LatLng, departAt time.Time, mode Mode) ([]Itinerary, error)
+	Plan(ctx context.Context, q Query) ([]Itinerary, error)
 }
 
 // BusETA is one upcoming bus at a stop.

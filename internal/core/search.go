@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -22,27 +23,24 @@ type SearchResult struct {
 }
 
 // LatestDeparture finds the latest on-time run of each route from `from` to
-// `to` arriving by arriveBy (design: Latest departure).
+// `to` arriving by arriveBy (design: Latest departure). The search:
 //
-// OneMap ignores arrive-by and returns, per call, a run of up to 3 routes
-// departing after the requested time. So the search:
+//  1. asks the router for runs arriving by arriveBy. Google's answer holds
+//     the latest run of each route it prefers, and often earlier runs too;
+//  2. if none of them is on time and still catchable, asks for runs leaving
+//     from now, which gives the earliest arrival for the no-route message
+//     (7a), and catches runs the first answer had only gone ones of;
+//  3. asks again just after the latest on-time departure, to check nothing
+//     later is on time (see refine);
+//  4. keeps the latest on-time run of each route.
 //
-//  1. probes at the arrival time minus 60 minutes, to learn D, the shortest
-//     usable trip duration;
-//  2. picks 4 departure times spanning the window in which the last on-time
-//     runs leave (see requestTimes);
-//  3. requests them in parallel and pools everything with the probe;
-//  4. asks again just after the latest on-time departure, until no later
-//     one turns up (see refine);
-//  5. keeps the latest on-time run of each route.
-//
-// That is 5 routing requests plus usually 1 for refining (at most 3), and
-// one more per time slot when chooseMode asks for a bus fallback. The search is conservative: it can miss a run OneMap
-// left out, which only makes a departure earlier than possible, never later.
+// That is usually 2 routing requests. The search is conservative: a run the
+// router leaves out only makes a departure earlier than possible, never
+// later.
 //
 // Errors: ErrArrivalPassed or ErrBeyondHorizon before any request;
-// ErrRoutingUnavailable if every request fails. Plan handles an empty
-// result (UC01 7a and 7b).
+// ErrRoutingUnavailable if the first request fails. Later requests may fail
+// without failing the search. Plan handles an empty result (UC01 7a and 7b).
 func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy time.Time, p Prefs) (SearchResult, error) {
 	now := pl.Clock.Now()
 	if err := CheckHorizon(now, arriveBy); err != nil {
@@ -50,17 +48,18 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 	}
 	t := newTrip(from, to, p)
 
-	probe := pl.fetch(ctx, t, notBefore(now, arriveBy.Add(-probeLead)))
-	times := requestTimes(now, arriveBy, tripDuration(probe), probe.departAt)
-	batches := append([]fetchResult{probe}, pl.fetchAll(ctx, t, times)...)
-
+	first := pl.fetch(ctx, t, t.arriveBy(arriveBy))
 	if err := ctx.Err(); err != nil {
 		return SearchResult{}, err
 	}
-	if err := allFailed(batches); err != nil {
-		return SearchResult{}, err
+	if first.err != nil {
+		return SearchResult{}, fmt.Errorf("%w: %w", ErrRoutingUnavailable, first.err)
 	}
-	f := pl.refine(ctx, t, arriveBy, foundIn(batches))
+	f := foundIn(first)
+	if _, ok := f.latestOnTime(arriveBy); !ok {
+		f = f.add(pl.fetch(ctx, t, t.departAt(now)))
+	}
+	f = pl.refine(ctx, t, arriveBy, f)
 	if err := ctx.Err(); err != nil {
 		return SearchResult{}, err
 	}

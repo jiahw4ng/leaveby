@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
@@ -27,15 +26,11 @@ func TestLatestDeparture_BartleyOasis(t *testing.T) {
 	require.Equal(t, at(t, "12:07:54"), res.Routes[1].Start)
 	require.Equal(t, at(t, "12:48:14"), res.Routes[1].End)
 
-	// Probe at 12:00. D is 146's 40:20 (CC's 39:54 does not count, it fails
-	// the filters), so requests go at 13:00 - 40:20 - 20:00 = 11:59:40 and
-	// 7, 14 and 21 minutes later. Then one refine at 12:15:32, a minute after
-	// the latest departure, finds nothing later on time. 6 requests in all.
-	require.Equal(t, []time.Time{
-		at(t, "11:59:40"), at(t, "12:00"), at(t, "12:06:40"), at(t, "12:13:40"), at(t, "12:15:32"), at(t, "12:20:40"),
-	}, departAts(r.Calls()))
-	for _, c := range r.Calls() {
-		require.Equal(t, core.ModeTransit, c.Mode)
+	// One arrive-by request, then one refine a minute after the latest
+	// departure, which finds nothing later on time.
+	require.Equal(t, []call{arriveByCall(at(t, "13:00")), departAtCall(at(t, "12:15:32"))}, calls(r))
+	for _, q := range r.Calls() {
+		require.True(t, q.Modes.All())
 	}
 }
 
@@ -57,117 +52,114 @@ func TestLatestDeparture_DesignExample(t *testing.T) {
 	require.Len(t, res.Routes, 1)
 	require.Equal(t, at(t, "07:25"), res.Routes[0].Start)
 	require.Equal(t, at(t, "08:00"), res.Routes[0].End)
+	require.Contains(t, departures(res.Pool), at(t, "07:15"), "the arrive-by answer's earlier runs are pooled too")
 }
 
-func TestLatestDeparture_RouteMissingFromOneCall(t *testing.T) {
-	r158, r146, rCC := bartleyOasis(t)
-	r := coretest.NewRouter(r158, r146, rCC)
-	r.HideAt(r158.Key(), at(t, "12:06:40"))
-	pl := planner(r, at(t, "11:30"))
-
-	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
-	require.NoError(t, err)
-	require.Equal(t, at(t, "12:14:32"), res.Routes[0].Start, "found again by the 12:13:40 request")
+// The arrive-by answer leaves 158 out, so 146's 12:07:54 looks latest.
+// Refining from 12:08:54 finds 158's 12:14:32 run, and refining again from
+// 12:15:32 finds nothing later.
+func departures(its []core.Itinerary) []time.Time {
+	out := make([]time.Time, len(its))
+	for i, it := range its {
+		out[i] = it.Start
+	}
+	return out
 }
 
-// OneMap leaves 158's 12:14:32 run out of every window answer. The search
-// alone would report its 12:01:32 run, and 146's 12:07:54 as the latest
-// departure; refining from 12:08:54 finds the 12:14:32 run.
 func TestLatestDeparture_RefineFindsMissedRun(t *testing.T) {
 	r158, r146, rCC := bartleyOasis(t)
 	r := coretest.NewRouter(r158, r146, rCC)
-	r.HideAt(r158.Key(), at(t, "12:06:40"))
-	r.HideAt(r158.Key(), at(t, "12:13:40"))
+	r.HideAt(r158.Key(), at(t, "13:00"))
 	pl := planner(r, at(t, "11:30"))
 
 	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
 	require.NoError(t, err)
 	require.Equal(t, r158.Key(), core.RouteKey(res.Routes[0]))
 	require.Equal(t, at(t, "12:14:32"), res.Routes[0].Start)
-	require.Contains(t, departAts(r.Calls()), at(t, "12:08:54"), "refined from 146's 12:07:54")
-	require.Contains(t, departAts(r.Calls()), at(t, "12:15:32"), "and again from 158's 12:14:32")
+	require.Equal(t, []call{
+		arriveByCall(at(t, "13:00")), departAtCall(at(t, "12:08:54")), departAtCall(at(t, "12:15:32")),
+	}, calls(r))
 }
 
-// If OneMap also leaves the run out of the refine's answer, the search stays
+// If the refine's answer also leaves the run out, the search stays
 // conservative: an earlier departure than possible, never a later one.
 func TestLatestDeparture_ConservativeWhenRunMissed(t *testing.T) {
 	r158, r146, rCC := bartleyOasis(t)
 	r := coretest.NewRouter(r158, r146, rCC)
-	for _, hm := range []string{"12:06:40", "12:13:40", "12:08:54"} {
-		r.HideAt(r158.Key(), at(t, hm))
-	}
+	r.HideAt(r158.Key(), at(t, "13:00"))
+	r.HideAt(r158.Key(), at(t, "12:08:54"))
 	pl := planner(r, at(t, "11:30"))
 
 	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
 	require.NoError(t, err)
-	got, ok := lo.Find(res.Routes, func(it core.Itinerary) bool { return core.RouteKey(it) == r158.Key() })
-	require.True(t, ok)
-	require.Equal(t, at(t, "12:01:32"), got.Start)
+	require.Equal(t, []string{r146.Key()}, keys(res.Routes))
+	require.Equal(t, at(t, "12:07:54"), res.Routes[0].Start)
 }
 
 // Refining stops after maxRefines (3) extra requests even if each finds a
-// later run. A bus every minute, with the window's answers ending at 07:34:
-// refining reaches 07:37, short of the 07:40 that would also be on time.
+// later run. The arrive-by answer leaves out a bus that runs every minute,
+// so the slower bus's 07:34 looks latest; refining reaches 07:37, short of
+// the 07:40 that would also be on time.
 func TestLatestDeparture_RefineIsCapped(t *testing.T) {
-	bus := coretest.Route{
+	everyMinute := coretest.Route{
 		Legs:  []coretest.Leg{{Mode: core.LegBus, Service: "1", From: "A", To: "B", Ride: 20 * time.Minute}},
 		First: at(t, "06:00"), Every: time.Minute, Walk: 100,
 	}
-	r := coretest.NewRouter(bus)
+	slower := coretest.Route{
+		Legs:  []coretest.Leg{{Mode: core.LegBus, Service: "2", From: "C", To: "D", Ride: 26 * time.Minute}},
+		First: at(t, "06:00"), Every: 2 * time.Minute, Walk: 100,
+	}
+	r := coretest.NewRouter(everyMinute, slower)
+	r.HideAt(everyMinute.Key(), at(t, "08:00"))
+	r.MaxPerCall = 1 // each answer moves on by one run
 	pl := planner(r, at(t, "06:30"))
 
 	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "08:00"), core.DefaultPrefs())
 	require.NoError(t, err)
 	require.Equal(t, at(t, "07:37"), res.Routes[0].Start)
-	require.Len(t, r.Calls(), 5+3)
+	require.Len(t, r.Calls(), 1+3)
 }
 
-func TestLatestDeparture_PastTimesMoveToNow(t *testing.T) {
+// An arrive-by answer can hold runs that have already left; they are
+// dropped. At 12:10, 146's 12:07:54 run is gone, so only 158 is offered.
+func TestLatestDeparture_DropsRunsAlreadyGone(t *testing.T) {
 	r158, r146, rCC := bartleyOasis(t)
-	r := coretest.NewRouter(r158, r146, rCC)
-	pl := planner(r, at(t, "12:05"))
+	pl := planner(coretest.NewRouter(r158, r146, rCC), at(t, "12:10"))
 
 	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
 	require.NoError(t, err)
-	// Probe 12:00 and the 11:59:40 request both move to 12:05; the duplicate is dropped.
-	require.Equal(t, []time.Time{
-		at(t, "12:05"), at(t, "12:06:40"), at(t, "12:13:40"), at(t, "12:15:32"), at(t, "12:20:40"),
-	}, departAts(r.Calls()))
-	require.Equal(t, at(t, "12:14:32"), res.Routes[0].Start)
+	require.Equal(t, []string{r158.Key()}, keys(res.Routes))
+	for _, it := range res.Pool {
+		require.False(t, it.Start.Before(at(t, "12:10")), "run leaving %s", it.Start)
+	}
 }
 
-func TestLatestDeparture_PartialFailure(t *testing.T) {
+// When nothing in the arrive-by answer is on time and catchable, the search
+// asks for runs leaving now, which gives the earliest arrival for 7a.
+func TestLatestDeparture_NothingOnTimeAsksFromNow(t *testing.T) {
+	r158, _, _ := bartleyOasis(t)
+	r := coretest.NewRouter(r158)
+	pl := planner(r, at(t, "12:30"))
+
+	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
+	require.NoError(t, err)
+	require.Empty(t, res.Routes)
+	require.Equal(t, []call{arriveByCall(at(t, "13:00")), departAtCall(at(t, "12:30"))}, calls(r))
+	require.NotEmpty(t, res.Pool, "runs leaving from now")
+}
+
+func TestLatestDeparture_RefineFailureKeepsResult(t *testing.T) {
 	r158, r146, rCC := bartleyOasis(t)
 	r := coretest.NewRouter(r158, r146, rCC)
-	r.FailAt(at(t, "12:06:40")) // one of the four
+	r.FailAt(at(t, "12:15:32"))
 	pl := planner(r, at(t, "11:30"))
 
 	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
 	require.NoError(t, err)
-	require.Equal(t, at(t, "12:14:32"), res.Routes[0].Start, "found by the 12:13:40 request")
-}
-
-// A failed probe leaves D at 60 minutes, so the window's requests go at
-// 11:40-12:01 and miss 158's 12:14:32 run. Refining from the latest
-// departure they found (146 at 12:07:54) recovers it.
-func TestLatestDeparture_ProbeFails(t *testing.T) {
-	r158, r146, rCC := bartleyOasis(t)
-	r := coretest.NewRouter(r158, r146, rCC)
-	r.FailAt(at(t, "12:00"))
-	pl := planner(r, at(t, "11:30"))
-
-	res, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
-	require.NoError(t, err)
-	require.Equal(t, []time.Time{
-		at(t, "11:40"), at(t, "11:47"), at(t, "11:54"), at(t, "12:00"), at(t, "12:01"), // probe and window
-		at(t, "12:08:54"), at(t, "12:15:32"), // refines
-	}, departAts(r.Calls()))
-	require.Equal(t, []string{r158.Key(), r146.Key()}, keys(res.Routes))
 	require.Equal(t, at(t, "12:14:32"), res.Routes[0].Start)
-	require.Equal(t, at(t, "12:07:54"), res.Routes[1].Start)
 }
 
-func TestLatestDeparture_AllRequestsFail(t *testing.T) {
+func TestLatestDeparture_RoutingDown(t *testing.T) {
 	r158, _, _ := bartleyOasis(t)
 	r := coretest.NewRouter(r158)
 	r.FailAll()
@@ -175,6 +167,7 @@ func TestLatestDeparture_AllRequestsFail(t *testing.T) {
 
 	_, err := pl.LatestDeparture(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
 	require.ErrorIs(t, err, core.ErrRoutingUnavailable)
+	require.Len(t, r.Calls(), 1)
 }
 
 func TestLatestDeparture_Horizon(t *testing.T) {

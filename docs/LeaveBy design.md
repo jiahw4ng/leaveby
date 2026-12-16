@@ -559,6 +559,28 @@ Every handler checks that the trip belongs to the user who tapped it.
 | data.gov.sg fare tables | Five card fare types; the MRT and LRT table has an early-morning weekday band; the feeder bus table is one flat fare; trunk bus and MRT/LRT adult card fares are identical by distance | `users.fare_type` uses these five types; fares depend on departure time; one lookup on total journey distance |
 | OneMap routing vs fare tables | Looking up the total transit distance matched OneMap's fare for 4 of 5 itineraries; the fifth was 4 cents lower | Compute fares on whole-journey distance |
 
+### Findings from Google Routes API tests (16 Dec 2026)
+
+Routing is moving from OneMap to Google Routes API (`computeRoutes`, `travelMode: TRANSIT`), through the Go client `cloud.google.com/go/maps/routing/apiv2` (REST client, API key, field mask sent as the `X-Goog-FieldMask` header). Tested on four trips for the next day:
+- Sungei Gedong Camp → Changi Naval Base by 13:10
+- Bartley → Oasis by 13:00
+- Serangoon → Punggol by 15:00
+- NUS School of Computing → Aviation Park by 13:00
+
+| Area | Finding | Consequence |
+| --- | --- | --- |
+| Arrive-by | `arrivalTime` works. On all four trips, the latest departure in the arrive-by answer was the latest on time: asking for departures one minute later gave only late arrivals | A search is one arrive-by request plus one refine request, not a probe, a window and a refine |
+| Transfers | Routes with 3 transfers come back. Sungei Gedong: 975 → DT → EW → 35, leaving 10:13:07 (OneMap's best was 09:54:48) | Fixes OneMap's 2-transfer limit |
+| Alternatives | `computeAlternativeRoutes` returns up to 6 itineraries, not 3. They mix different routes and the same route at different times, in no particular order | Pool them as before; the earlier runs often already cover the safe departure |
+| Timetable | Times differ from OneMap's by a few minutes (Bartley 12:22:34 vs 12:27:02; Serangoon 14:41:45 vs 14:44:30). By Google's own data the next run is late | Google's times are the source; no comparison with OneMap |
+| Walking | Google suggests routes with long walks (1.8–2.3 km on NUS → Aviation Park) | Our walk filter and the walk-exceeds plan result stay |
+| Leg modes | MRT is `SUBWAY`, LRT is `TRAM`, bus is `BUS`. `nameShort` is the line code (`NE`, `CC`, `EW`, `DT`, `NS`) or the bus service (`975`). The Punggol LRT is `PG` (OneMap said `PE`) | Map to core's own leg modes; LRT line codes come from station names |
+| Stops | Only `name` and a location; no stop codes or intermediate stops (`stopCount` only). Station names are plain ("Serangoon", "Bukit Panjang"). Bus stop names are LTA's descriptions, which matched for 18 of 19 stops; the exception is "Punggol Interchange" vs LTA's "Punggol Int" | Codes come from LTA data |
+| Stop locations | Usually within 5 m of LTA's bus stop, but up to 167 m (Tanah Merah Stn Exit 2 → 85091, with another stop 169 m away). The stop across the road is often 27–75 m away | Match among the stops the service calls at (LTA BusRoutes), by name first, then by distance, never by distance alone |
+| Times | Transit steps give UTC departure and arrival times. Walk steps give only `staticDuration`. Leave = first departure − walks before it; arrive = last arrival + walks after it. The leg's `duration` matches this; the route's `duration` was 12 min longer on every Sungei Gedong route, unexplained | Derive times from the steps; ignore the route `duration` |
+| Fares | `travelAdvisory.transitFare` is an empty object | Fares come only from the data.gov.sg tables |
+| Billing | The field mask without polylines bills as Compute Routes Essentials (10,000 free a month). Quotas: 300 a day, 60 a minute, Route Matrix 0 | About 2–3 requests per plan |
+
 ### Failure handling
 
 | Failure | Behaviour |

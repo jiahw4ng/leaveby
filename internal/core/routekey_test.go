@@ -12,7 +12,7 @@ import (
 
 func TestRouteKey(t *testing.T) {
 	r158, r146, _ := bartleyOasis(t)
-	require.Equal(t, "BUS:158:62071>62139|SUBWAY:NE:NE12>NE17|TRAM:PE:PTC>PE6", r158.Key())
+	require.Equal(t, "BUS:158:62071>62139|MRT:NE:NE12>NE17|LRT:PE:PTC>PE6", r158.Key())
 	require.NotEqual(t, r158.Key(), r146.Key())
 
 	// Same route, different runs: same key.
@@ -46,4 +46,17 @@ func TestItineraryJSONRoundTrip(t *testing.T) {
 	require.True(t, run.Start.Equal(back.Start))
 	require.Equal(t, run.Duration, back.Duration)
 	require.Equal(t, run.Legs[1].Intermediate, back.Legs[1].Intermediate)
+}
+
+// A stop with no LTA code is keyed by its location, rounded to about 11 m.
+func TestRouteKey_LocationWhenNoCode(t *testing.T) {
+	ride := func(lat float64) core.Itinerary {
+		return core.Itinerary{Legs: []core.Leg{{
+			Mode: core.LegMRT, Transit: true, RouteShortName: "NE",
+			From: core.Stop{Name: "Serangoon", LatLng: core.LatLng{Lat: lat, Lng: 103.873574}},
+			To:   core.Stop{Code: "NE17"},
+		}}}
+	}
+	require.Equal(t, "MRT:NE:1.3497,103.8736>NE17", core.RouteKey(ride(1.3497078)))
+	require.Equal(t, core.RouteKey(ride(1.3497078)), core.RouteKey(ride(1.34971)), "same stop, same key")
 }

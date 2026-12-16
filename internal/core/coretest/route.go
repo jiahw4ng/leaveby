@@ -10,11 +10,11 @@ import (
 
 // Leg is one transit leg of a fake route.
 type Leg struct {
-	Mode    string        // core.LegBus, core.LegSubway or core.LegTram
-	Service string        // routeShortName, e.g. "158" or "NE"
-	From    string        // boarding stopCode
-	To      string        // alighting stopCode
-	Via     []string      // intermediate stopCodes
+	Mode    string        // core.LegBus, core.LegMRT or core.LegLRT
+	Service string        // line or service, e.g. "158" or "NE"
+	From    string        // boarding stop code
+	To      string        // alighting stop code
+	Via     []string      // intermediate stop codes
 	Ride    time.Duration // time on board
 	Dist    float64       // metres
 }
@@ -24,7 +24,7 @@ type Leg struct {
 // fixed Transfer gap (walk plus wait), so every run takes the same time.
 //
 // A route with no Legs is walk-only: it can start at any requested time and
-// takes WalkTo, like OneMap's late-night walking routes.
+// takes WalkTo, like a router's late-night walking routes.
 type Route struct {
 	Legs     []Leg
 	First    time.Time     // first boarding time at the first stop
@@ -34,7 +34,6 @@ type Route struct {
 	WalkFrom time.Duration // last stop to the destination
 	Transfer time.Duration // gap between consecutive transit legs
 	Walk     float64       // total walking distance, metres
-	Fare     string        // OneMap fare string, optional
 }
 
 // Key returns the core route key of every run of rt.
@@ -56,19 +55,87 @@ func (rt Route) NextRun(t time.Time) (it core.Itinerary, ok bool) {
 	return rt.run(board), true
 }
 
-// servedBy reports whether a request in this OneMap mode can return rt: bus
-// requests return bus-only routes, rail requests MRT/LRT-only routes.
-func (rt Route) servedBy(mode core.Mode) bool {
+// LatestRun returns the last run that arrives by t.
+func (rt Route) LatestRun(t time.Time) (core.Itinerary, bool) {
+	return lo.First(rt.runsBy(t, 1))
+}
+
+// runsBy returns up to n runs arriving by t, latest first.
+func (rt Route) runsBy(t time.Time, n int) []core.Itinerary {
+	if len(rt.Legs) == 0 {
+		return []core.Itinerary{rt.walkOnly(t.Add(-rt.WalkTo))}
+	}
+	var runs []core.Itinerary
+	board, ok := rt.lastBoarding(t.Add(-rt.duration() + rt.WalkTo))
+	for ; ok && len(runs) < n; board, ok = rt.previousBoarding(board) {
+		runs = append(runs, rt.run(board))
+	}
+	return runs
+}
+
+// runsFrom returns up to n runs leaving home at or after t, earliest first.
+func (rt Route) runsFrom(t time.Time, n int) []core.Itinerary {
+	var runs []core.Itinerary
+	for it, ok := rt.NextRun(t); ok && len(runs) < n; it, ok = rt.NextRun(it.Start.Add(time.Second)) {
+		runs = append(runs, it)
+		if len(rt.Legs) == 0 {
+			break // a walk can start any time; one is enough
+		}
+	}
+	return runs
+}
+
+// servedBy reports whether a query allowing modes can return rt: every
+// transit leg must be on an allowed mode.
+func (rt Route) servedBy(modes core.Modes) bool {
 	return lo.EveryBy(rt.Legs, func(l Leg) bool {
-		switch mode {
-		case core.ModeBus:
-			return l.Mode == core.LegBus
-		case core.ModeRail:
-			return l.Mode == core.LegSubway || l.Mode == core.LegTram
+		switch l.Mode {
+		case core.LegBus:
+			return modes.Bus
+		case core.LegMRT:
+			return modes.MRT
+		case core.LegLRT:
+			return modes.LRT
 		default:
-			return true
+			return false
 		}
 	})
+}
+
+// duration is how long every run takes, home to destination.
+func (rt Route) duration() time.Duration {
+	d := rt.WalkTo + rt.WalkFrom + time.Duration(max(len(rt.Legs)-1, 0))*rt.Transfer
+	for _, l := range rt.Legs {
+		d += l.Ride
+	}
+	return d
+}
+
+// lastBoarding returns the last timetabled boarding at or before latest.
+func (rt Route) lastBoarding(latest time.Time) (time.Time, bool) {
+	if latest.Before(rt.First) {
+		return time.Time{}, false
+	}
+	board := rt.First
+	if rt.Every > 0 {
+		board = board.Add(latest.Sub(board) / rt.Every * rt.Every) // round down
+	}
+	if !rt.Last.IsZero() && board.After(rt.Last) {
+		board = rt.Last
+		if rt.Every > 0 {
+			board = rt.First.Add(rt.Last.Sub(rt.First) / rt.Every * rt.Every)
+		}
+	}
+	return board, true
+}
+
+// previousBoarding returns the boarding one headway before board.
+func (rt Route) previousBoarding(board time.Time) (time.Time, bool) {
+	if rt.Every <= 0 {
+		return time.Time{}, false
+	}
+	prev := board.Add(-rt.Every)
+	return prev, !prev.Before(rt.First)
 }
 
 // nextBoarding returns the first timetabled boarding at or after earliest.
@@ -92,13 +159,13 @@ func (rt Route) walkOnly(start time.Time) core.Itinerary {
 	end := start.Add(rt.WalkTo)
 	return core.Itinerary{
 		Start: start, End: end, Duration: end.Sub(start),
-		WalkDistance: rt.Walk, OneMapFare: rt.Fare,
-		Legs: []core.Leg{{Mode: core.LegWalk, Start: start, End: end, Distance: rt.Walk}},
+		WalkDistance: rt.Walk,
+		Legs:         []core.Leg{{Mode: core.LegWalk, Start: start, End: end, Distance: rt.Walk}},
 	}
 }
 
 // run builds the itinerary that boards the first transit leg at board,
-// shaped like OneMap's: walk, ride, [walk], ride, ..., walk.
+// shaped like an adapter's: walk, ride, [walk], ride, ..., walk.
 func (rt Route) run(board time.Time) core.Itinerary {
 	start := board.Add(-rt.WalkTo)
 	legs, alight := rt.transitLegs(board)
@@ -112,14 +179,14 @@ func (rt Route) run(board time.Time) core.Itinerary {
 	}
 	return core.Itinerary{
 		Start: start, End: end, Duration: end.Sub(start),
-		WalkDistance: rt.Walk, Transfers: len(rt.Legs) - 1, OneMapFare: rt.Fare,
+		WalkDistance: rt.Walk, Transfers: len(rt.Legs) - 1,
 		Legs: legs,
 	}
 }
 
 // transitLegs lays the transit legs out from board, with a transfer gap
-// between each, and returns them with the time of the last alighting. As in
-// OneMap, a transfer gets a walk leg only when the stop code changes.
+// between each, and returns them with the time of the last alighting. A
+// transfer gets a walk leg only when the stop code changes.
 func (rt Route) transitLegs(board time.Time) ([]core.Leg, time.Time) {
 	var legs []core.Leg
 	t := board
@@ -153,7 +220,7 @@ func walk(from, to string, start, end time.Time) core.Leg {
 
 func stop(code string) core.Stop { return core.Stop{Code: code, Name: code} }
 
-// stops converts stop codes, leaving none as nil like the OneMap parser does.
+// stops converts stop codes, leaving none as nil.
 func stops(codes []string) []core.Stop {
 	if len(codes) == 0 {
 		return nil

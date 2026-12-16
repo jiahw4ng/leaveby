@@ -25,9 +25,10 @@ type FallbackResult struct {
 
 // Fallback finds the earliest-arriving itinerary departing at departAt that
 // passes the user's filters, and how late it arrives (design: Fallback). It
-// costs one routing request, two with a bus fallback.
+// costs one routing request.
 func (pl Planner) Fallback(ctx context.Context, from, to LatLng, departAt, arriveBy time.Time, p Prefs) (FallbackResult, error) {
-	res := pl.fetch(ctx, newTrip(from, to, p), departAt)
+	t := newTrip(from, to, p)
+	res := pl.fetch(ctx, t, t.departAt(departAt))
 	if res.err != nil {
 		return FallbackResult{}, fmt.Errorf("%w: %w", ErrRoutingUnavailable, res.err)
 	}

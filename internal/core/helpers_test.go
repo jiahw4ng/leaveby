@@ -45,8 +45,8 @@ func bartleyOasis(t *testing.T) (r158, r146, rCC coretest.Route) {
 	r158 = coretest.Route{
 		Legs: []coretest.Leg{
 			{Mode: core.LegBus, Service: "158", From: "62071", To: "62139", Ride: 10 * time.Minute, Dist: 3200},
-			{Mode: core.LegSubway, Service: "NE", From: "NE12", To: "NE17", Via: []string{"NE13", "NE14", "NE15", "NE16"}, Ride: 15 * time.Minute, Dist: 5300},
-			{Mode: core.LegTram, Service: "PE", From: "PTC", To: "PE6", Via: []string{"PE7"}, Ride: 6 * time.Minute, Dist: 1500},
+			{Mode: core.LegMRT, Service: "NE", From: "NE12", To: "NE17", Via: []string{"NE13", "NE14", "NE15", "NE16"}, Ride: 15 * time.Minute, Dist: 5300},
+			{Mode: core.LegLRT, Service: "PE", From: "PTC", To: "PE6", Via: []string{"PE7"}, Ride: 6 * time.Minute, Dist: 1500},
 		},
 		First:    at(t, "10:59:32"), // boards 12:17:32, so leaves 12:14:32
 		Every:    13 * time.Minute,
@@ -54,13 +54,12 @@ func bartleyOasis(t *testing.T) (r158, r146, rCC coretest.Route) {
 		WalkFrom: 2*time.Minute + 42*time.Second,
 		Transfer: 3 * time.Minute,
 		Walk:     600,
-		Fare:     "1.86",
 	}
 	r146 = coretest.Route{
 		Legs: []coretest.Leg{
 			{Mode: core.LegBus, Service: "146", From: "62101", To: "62059", Ride: 12 * time.Minute, Dist: 3600},
-			{Mode: core.LegSubway, Service: "NE", From: "NE13", To: "NE17", Ride: 12 * time.Minute, Dist: 4400},
-			{Mode: core.LegTram, Service: "PE", From: "PTC", To: "PE6", Ride: 6 * time.Minute, Dist: 1500},
+			{Mode: core.LegMRT, Service: "NE", From: "NE13", To: "NE17", Ride: 12 * time.Minute, Dist: 4400},
+			{Mode: core.LegLRT, Service: "PE", From: "PTC", To: "PE6", Ride: 6 * time.Minute, Dist: 1500},
 		},
 		First:    at(t, "10:59:54"), // boards 12:11:54, so leaves 12:07:54
 		Every:    12 * time.Minute,
@@ -71,7 +70,7 @@ func bartleyOasis(t *testing.T) (r158, r146, rCC coretest.Route) {
 	}
 	rCC = coretest.Route{
 		Legs: []coretest.Leg{
-			{Mode: core.LegSubway, Service: "CC", From: "CC13", To: "CC4", Ride: 22 * time.Minute, Dist: 9000},
+			{Mode: core.LegMRT, Service: "CC", From: "CC13", To: "CC4", Ride: 22 * time.Minute, Dist: 9000},
 		},
 		First:    at(t, "10:57:20"),
 		Every:    6 * time.Minute,
@@ -100,10 +99,21 @@ func keys(its []core.Itinerary) []string {
 	return out
 }
 
-func departAts(calls []coretest.Call) []time.Time {
-	out := make([]time.Time, len(calls))
-	for i, c := range calls {
-		out[i] = c.DepartAt
+// call is a routing query reduced to what tests check: arrive-by or
+// depart-at, and when.
+type call struct {
+	ArriveBy bool
+	At       time.Time
+}
+
+func arriveByCall(at time.Time) call { return call{ArriveBy: true, At: at} }
+func departAtCall(at time.Time) call { return call{At: at} }
+
+func calls(r *coretest.Router) []call {
+	qs := r.Calls()
+	out := make([]call, len(qs))
+	for i, q := range qs {
+		out[i] = call{ArriveBy: !q.ArriveBy.IsZero(), At: q.At()}
 	}
 	return out
 }

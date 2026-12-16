@@ -33,16 +33,19 @@ func (p Prefs) WithAllModes() Prefs {
 // Buffer returns BufferMin as a duration.
 func (p Prefs) Buffer() time.Duration { return time.Duration(p.BufferMin) * time.Minute }
 
-// allowsLegMode reports whether a transit leg of this OneMap mode is allowed.
+// Modes returns the modes a routing request for p allows.
+func (p Prefs) Modes() Modes { return Modes{Bus: p.BusOn, MRT: p.MRTOn, LRT: p.LRTOn} }
+
+// allowsLegMode reports whether a transit leg of this mode is allowed.
 // Unknown transit modes (ferries, cable cars) are never allowed: LeaveBy
 // plans bus, MRT and LRT only.
 func (p Prefs) allowsLegMode(legMode string) bool {
 	switch legMode {
 	case LegBus:
 		return p.BusOn
-	case LegSubway:
+	case LegMRT:
 		return p.MRTOn
-	case LegTram:
+	case LegLRT:
 		return p.LRTOn
 	default:
 		return false

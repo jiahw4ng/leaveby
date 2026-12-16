@@ -2,9 +2,7 @@ package onemap
 
 import (
 	"strconv"
-	"time"
 
-	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
@@ -28,9 +26,6 @@ func parseLatLng(lat, lng string) (core.LatLng, error) {
 	}
 	return core.LatLng{Lat: la, Lng: lo}, nil
 }
-
-// fromUnixMs converts routing times (Unix milliseconds) to SGT.
-func fromUnixMs(ms int64) time.Time { return time.UnixMilli(ms).In(clock.SGT) }
 
 // orEmpty maps OneMap's "NIL" placeholder to "".
 func orEmpty(s string) string {

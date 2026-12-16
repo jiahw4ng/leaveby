@@ -1,7 +1,6 @@
-// Package onemap is LeaveBy's adapter for the OneMap API: it implements
-// core.Router with OneMap's public transport routing, searches places and
-// reverse geocodes shared locations (UC07), and manages OneMap's expiring
-// access token.
+// Package onemap is LeaveBy's adapter for the OneMap API: it searches places
+// and reverse geocodes shared locations (UC07), and manages OneMap's
+// expiring access token. Routing is Google's (internal/google).
 //
 // Every endpoint, search included, needs the token. Responses are parsed into
 // core types by the exported Parse* functions, which tests run against saved
@@ -29,8 +28,8 @@ type Client struct {
 	Tokens   TokenStore
 	Now      func() time.Time
 	// Record, if set, receives every successful response body. cmd/try uses
-	// it to save real responses as test fixtures. kind is "route", "search"
-	// or "revgeocode".
+	// it to save real responses as test fixtures. kind is "search" or
+	// "revgeocode".
 	Record func(kind string, query url.Values, body []byte)
 
 	mu  sync.Mutex // guards tok and serialises token fetches
