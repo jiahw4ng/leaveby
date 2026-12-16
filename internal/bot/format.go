@@ -226,8 +226,8 @@ func optionsText(p planData, now time.Time) string {
 	fmt.Fprintf(&b, "Routes to <b>%s</b>, arriving by <b>%s</b> %s:\n", placeName(*p.To), hhmm(p.ArriveBy), dayPhrase(p.ArriveBy, now))
 	for i, o := range p.Options {
 		it := o.Itinerary
-		fmt.Fprintf(&b, "\n<b>%d. %s</b>\nLeave <b>%s</b>, arrive %s\n%s\n%s\n",
-			i+1, optionLabels(o.Labels), hhmm(it.Start), hhmm(it.End), rides(it), facts(it, o.Fare, o.HasFare))
+		fmt.Fprintf(&b, "\n%s <b>%s</b>\nLeave <b>%s</b> → arrive %s\n%s\n%s\n",
+			keycap(i+1), optionLabels(o.Labels), hhmm(it.Start), hhmm(it.End), rides(it), shortFacts(it, o.Fare, o.HasFare))
 	}
 	b.WriteString("\nPick a route:")
 	return b.String()
@@ -240,6 +240,15 @@ var optionNames = map[core.Option]string{
 	core.OptFewestTransfers: "Fewest transfers",
 }
 
+// keycap is n as a keycap emoji, "1️⃣", matching the option's button; plain
+// digits from 10.
+func keycap(n int) string {
+	if n < 0 || n > 9 {
+		return strconv.Itoa(n) + "."
+	}
+	return strconv.Itoa(n) + "\uFE0F\u20E3"
+}
+
 func optionLabels(opts []core.Option) string {
 	return strings.Join(lo.Map(opts, func(o core.Option, _ int) string { return optionNames[o] }), " · ")
 }
@@ -250,18 +259,18 @@ func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture
 	chosen := p.Options[p.Chosen]
 	it := chosen.Itinerary
 	var b strings.Builder
-	fmt.Fprintf(&b, "<b>Leave by %s</b> to reach <b>%s</b> by %s %s.\n",
+	fmt.Fprintf(&b, "🕐 <b>Leave by %s</b>\nto reach <b>%s</b> by %s %s\n",
 		hhmm(it.Start), placeName(*p.To), hhmm(p.ArriveBy), dayPhrase(p.ArriveBy, now))
 	b.WriteString(safeText(safe, chosen.RouteKey, prefs.BufferMin))
 
 	isHome := home != nil && from.LatLng == home.LatLng
-	fmt.Fprintf(&b, "\n\n%s<b>%s</b>\n", lo.Ternary(isHome, "From home: ", "From "), placeName(from))
+	fmt.Fprintf(&b, "\n\n%s <b>%s</b>\n", lo.Ternary(isHome, "🏠", "📍"), placeName(from))
 	for _, l := range it.Legs {
 		if line := legLine(l); line != "" {
 			b.WriteString(line + "\n")
 		}
 	}
-	fmt.Fprintf(&b, "%s  Arrive\n\n%s", hhmm(it.End), facts(it, chosen.Fare, chosen.HasFare))
+	fmt.Fprintf(&b, "🏁 %s  <b>%s</b>\n\n%s", hhmm(it.End), placeName(*p.To), facts(it, chosen.Fare, chosen.HasFare))
 	return b.String()
 }
 
@@ -270,57 +279,107 @@ func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture
 func safeText(safe safeDeparture, routeKey string, bufferMin int) string {
 	switch {
 	case safe.failed:
-		return "Safe departure: I couldn't check right now."
+		return "🛟 Safe departure: I couldn't check right now."
 	case !safe.ok:
-		return fmt.Sprintf("No run arrives with your %d min buffer to spare.", bufferMin)
+		return fmt.Sprintf("🛟 No run arrives with your %d min buffer to spare.", bufferMin)
 	}
-	out := fmt.Sprintf("Safe departure: <b>%s</b>, arriving %s (%d min buffer).", hhmm(safe.it.Start), hhmm(safe.it.End), bufferMin)
+	out := fmt.Sprintf("🛟 Safe: leave <b>%s</b>, arrive %s (%d min buffer)", hhmm(safe.it.Start), hhmm(safe.it.End), bufferMin)
 	if core.RouteKey(safe.it) != routeKey {
 		out += "\nThat run takes another route: " + rides(safe.it)
 	}
 	return out
 }
 
-// legLine is one line of the route: when the leg starts and what it is.
-// Walks of no distance (a transfer within a station) are left out.
+// legLine is one step of the route: when it starts and what it is, with a
+// ride's stops on a second, indented line. Walks of no distance (a change
+// of line within a station) are left out: the next ride shows the change.
 func legLine(l core.Leg) string {
 	if !l.Transit {
 		if l.Distance < 1 {
 			return ""
 		}
-		return fmt.Sprintf("%s  Walk %s", hhmm(l.Start), metres(l.Distance))
+		return fmt.Sprintf("🚶 %s  Walk %s", hhmm(l.Start), metres(l.Distance))
 	}
-	line := fmt.Sprintf("%s  %s: %s › %s", hhmm(l.Start), esc(rideName(l)), stopText(l.From), stopText(l.To))
+	line := fmt.Sprintf("%s %s  <b>%s</b>", rideIcon(l), hhmm(l.Start), esc(rideName(l)))
 	if l.StopCount > 0 {
-		line += fmt.Sprintf(" (%d %s)", l.StopCount, lo.Ternary(l.StopCount == 1, "stop", "stops"))
+		line += fmt.Sprintf(" · %d %s", l.StopCount, lo.Ternary(l.StopCount == 1, "stop", "stops"))
 	}
-	return line
+	return line + "\n      " + stopText(l, l.From) + " → " + stopText(l, l.To)
 }
 
-// stopText is a stop's name with its LTA code, if known.
-func stopText(st core.Stop) string {
-	name := lo.CoalesceOrEmpty(st.Name, st.Code, "a stop")
-	if st.Code == "" || st.Code == name {
-		return esc(name)
+// stopText names a ride's stop. Stations lead with their code, as on
+// signs ("DT1 Bukit Panjang"); bus stops show their name only, or their code
+// if the name is unknown.
+func stopText(l core.Leg, st core.Stop) string {
+	switch {
+	case st.Name == "":
+		return esc(lo.CoalesceOrEmpty(st.Code, "a stop"))
+	case l.Mode != core.LegBus && st.Code != "" && st.Code != st.Name:
+		return esc(st.Code + " " + st.Name)
+	default:
+		return esc(st.Name)
 	}
-	return esc(name) + " (" + esc(st.Code) + ")"
 }
 
-// rides lists an itinerary's rides: "Bus 158 › NE line › PE LRT".
+// rides lists an itinerary's rides: "🚌 158 › 🟣 NE › ⚪ PG".
 func rides(it core.Itinerary) string {
 	legs := it.TransitLegs()
 	if len(legs) == 0 {
-		return "Walk only"
+		return "🚶 Walk only"
 	}
-	return esc(strings.Join(lo.Map(legs, func(l core.Leg, _ int) string { return rideName(l) }), " › "))
+	return strings.Join(lo.Map(legs, func(l core.Leg, _ int) string {
+		return rideIcon(l) + " " + esc(l.RouteShortName)
+	}), " › ")
+}
+
+// lineColours are the rail lines' colours, as on the system map. Google
+// names the Changi Airport branch "CG" and the Circle Line extension "CE".
+var lineColours = map[string]string{
+	"NS": "🔴",
+	"EW": "🟢", "CG": "🟢",
+	"NE": "🟣",
+	"CC": "🟡", "CE": "🟡",
+	"DT": "🔵",
+	"TE": "🟤",
+}
+
+// lineNames are the rail lines' full names. Google names the LRT systems
+// BP, SK and PG.
+var lineNames = map[string]string{
+	"NS": "North-South Line",
+	"EW": "East-West Line", "CG": "East-West Line",
+	"NE": "North East Line",
+	"CC": "Circle Line", "CE": "Circle Line",
+	"DT": "Downtown Line",
+	"TE": "Thomson-East Coast Line",
+	"BP": "Bukit Panjang LRT",
+	"SK": "Sengkang LRT",
+	"PG": "Punggol LRT",
+}
+
+// rideIcon is a ride's mode, or its line's colour.
+func rideIcon(l core.Leg) string {
+	switch l.Mode {
+	case core.LegBus:
+		return "🚌"
+	case core.LegLRT:
+		return "⚪"
+	case core.LegMRT:
+		return lo.CoalesceOrEmpty(lineColours[l.RouteShortName], "🚇")
+	default:
+		return "🚆"
+	}
 }
 
 func rideName(l core.Leg) string {
+	if name, ok := lineNames[l.RouteShortName]; ok && l.Mode != core.LegBus {
+		return name
+	}
 	switch l.Mode {
 	case core.LegBus:
 		return "Bus " + l.RouteShortName
 	case core.LegMRT:
-		return l.RouteShortName + " line"
+		return l.RouteShortName + " Line"
 	case core.LegLRT:
 		return l.RouteShortName + " LRT"
 	default:
@@ -334,7 +393,13 @@ func facts(it core.Itinerary, f core.Fare, hasFare bool) string {
 	if it.Transfers > 0 {
 		transfers = fmt.Sprintf("%d %s", it.Transfers, lo.Ternary(it.Transfers == 1, "transfer", "transfers"))
 	}
-	return "Walk " + metres(it.WalkDistance) + " · " + transfers + " · " + fareText(f, hasFare)
+	return "🚶 " + metres(it.WalkDistance) + " · 🔁 " + transfers + " · 💳 " + fareText(f, hasFare)
+}
+
+// shortFacts is facts for the options list, where the icons explain the
+// numbers.
+func shortFacts(it core.Itinerary, f core.Fare, hasFare bool) string {
+	return fmt.Sprintf("🚶 %s · 🔁 %d · 💳 %s", metres(it.WalkDistance), it.Transfers, fareText(f, hasFare))
 }
 
 // fallbackText is UC04: the next option after the latest departure, or
