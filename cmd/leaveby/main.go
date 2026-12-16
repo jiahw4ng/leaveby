@@ -125,8 +125,14 @@ func run() error {
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)
 	}
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		b.RunCleanup(ctx)
+	}()
 	log.Info("bot started")
 	tg.Run(ctx, b.Handle)
+	<-cleanupDone // before the store closes
 	log.Info("bot stopped")
 	return nil
 }

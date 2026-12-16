@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/jiahw4ng/leaveby/internal/bot"
 	"github.com/jiahw4ng/leaveby/internal/store/storedb"
@@ -51,4 +52,14 @@ func (s *Store) DeleteConversation(ctx context.Context, telegramID int64) error 
 		return fmt.Errorf("store: delete conversation: %w", err)
 	}
 	return nil
+}
+
+// DeleteIdleConversations deletes the conversations last saved before
+// cutoff, and returns how many there were.
+func (s *Store) DeleteIdleConversations(ctx context.Context, cutoff time.Time) (int64, error) {
+	n, err := s.q.DeleteIdleConversations(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("store: delete idle conversations: %w", err)
+	}
+	return n, nil
 }

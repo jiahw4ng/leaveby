@@ -105,6 +105,7 @@ func newHarness(t *testing.T) *harness {
 		Fares:   fakeFares{},
 		Log:     slog.New(slog.DiscardHandler),
 	}
+	h.store.Now = h.clock.Now
 	return h
 }
 

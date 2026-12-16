@@ -110,6 +110,9 @@ type Store interface {
 	Conversation(ctx context.Context, telegramID int64) (c Conversation, ok bool, err error)
 	SaveConversation(ctx context.Context, telegramID int64, c Conversation) error
 	DeleteConversation(ctx context.Context, telegramID int64) error
+	// DeleteIdleConversations deletes the conversations last saved before
+	// cutoff, and returns how many there were.
+	DeleteIdleConversations(ctx context.Context, cutoff time.Time) (int64, error)
 
 	// ScheduledTrip returns the user's scheduled trip; ok is false if there
 	// is none. Its latest departure may have passed.

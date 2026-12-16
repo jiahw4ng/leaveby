@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 )
 
 // MemStore is an in-memory Store, for tests; the bot runs on internal/store.
@@ -14,16 +15,25 @@ import (
 // keeps them, so anything that would not survive the database fails here
 // first.
 type MemStore struct {
+	// Now is when a conversation is saved, as updated_at records it; nil
+	// means time.Now.
+	Now func() time.Time
+
 	mu     sync.Mutex
 	users  map[int64]User
-	convs  map[int64][]byte
+	convs  map[int64]savedConv
 	trips  map[int64]Trip // scheduled trips, by Telegram user ID
 	lastID int64
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{users: map[int64]User{}, convs: map[int64][]byte{}, trips: map[int64]Trip{}}
+	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64]Trip{}}
+}
+
+type savedConv struct {
+	raw     []byte
+	savedAt time.Time
 }
 
 func (s *MemStore) User(_ context.Context, telegramID int64) (User, bool, error) {
@@ -42,13 +52,13 @@ func (s *MemStore) SaveUser(_ context.Context, u User) error {
 
 func (s *MemStore) Conversation(_ context.Context, telegramID int64) (Conversation, bool, error) {
 	s.mu.Lock()
-	raw, ok := s.convs[telegramID]
+	saved, ok := s.convs[telegramID]
 	s.mu.Unlock()
 	if !ok {
 		return Conversation{}, false, nil
 	}
 	var c Conversation
-	if err := json.Unmarshal(raw, &c); err != nil {
+	if err := json.Unmarshal(saved.raw, &c); err != nil {
 		return Conversation{}, false, err
 	}
 	return c, true, nil
@@ -61,7 +71,11 @@ func (s *MemStore) SaveConversation(_ context.Context, telegramID int64, c Conve
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.convs[telegramID] = raw
+	now := time.Now
+	if s.Now != nil {
+		now = s.Now
+	}
+	s.convs[telegramID] = savedConv{raw: raw, savedAt: now()}
 	return nil
 }
 
@@ -70,6 +84,19 @@ func (s *MemStore) DeleteConversation(_ context.Context, telegramID int64) error
 	defer s.mu.Unlock()
 	delete(s.convs, telegramID)
 	return nil
+}
+
+func (s *MemStore) DeleteIdleConversations(_ context.Context, cutoff time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for id, c := range s.convs {
+		if c.savedAt.Before(cutoff) {
+			delete(s.convs, id)
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *MemStore) ScheduledTrip(_ context.Context, telegramID int64) (Trip, bool, error) {

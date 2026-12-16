@@ -7,6 +7,7 @@ package storedb
 
 import (
 	"context"
+	"time"
 )
 
 const deleteConversation = `-- name: DeleteConversation :exec
@@ -18,6 +19,19 @@ WHERE u.id = c.user_id AND u.telegram_user_id = $1
 func (q *Queries) DeleteConversation(ctx context.Context, telegramUserID int64) error {
 	_, err := q.db.Exec(ctx, deleteConversation, telegramUserID)
 	return err
+}
+
+const deleteIdleConversations = `-- name: DeleteIdleConversations :execrows
+DELETE FROM conversations
+WHERE updated_at < $1
+`
+
+func (q *Queries) DeleteIdleConversations(ctx context.Context, updatedAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdleConversations, updatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getConversation = `-- name: GetConversation :one

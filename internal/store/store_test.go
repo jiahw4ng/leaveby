@@ -188,6 +188,28 @@ func TestConversation(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestDeleteIdleConversations(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	for _, id := range []int64{1, 2} {
+		require.NoError(t, s.SaveUser(ctx, bot.NewUser(id, id*10)))
+		require.NoError(t, s.SaveConversation(ctx, id, bot.Conversation{Flow: "plan_trip", Step: "options"}))
+	}
+	_, err := pool.Exec(ctx, `UPDATE conversations c SET updated_at = now() - interval '2 hours'
+		FROM users u WHERE u.id = c.user_id AND u.telegram_user_id = 1`)
+	require.NoError(t, err)
+
+	n, err := s.DeleteIdleConversations(ctx, time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+	_, ok, err := s.Conversation(ctx, 1)
+	require.NoError(t, err)
+	assert.False(t, ok, "idle for 2 hours")
+	_, ok, err = s.Conversation(ctx, 2)
+	require.NoError(t, err)
+	assert.True(t, ok, "just saved")
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

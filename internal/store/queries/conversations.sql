@@ -21,3 +21,7 @@ ON CONFLICT (user_id) DO UPDATE SET
 DELETE FROM conversations c
 USING users u
 WHERE u.id = c.user_id AND u.telegram_user_id = $1;
+
+-- name: DeleteIdleConversations :execrows
+DELETE FROM conversations
+WHERE updated_at < $1;
