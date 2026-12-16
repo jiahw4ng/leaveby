@@ -44,7 +44,7 @@ func snapshotBus(ctx context.Context, key string) error {
 		return err
 	}
 	slices.SortFunc(stops, func(a, b busStop) int { return cmp.Compare(a.Code, b.Code) })
-	err = writeCSV("bus_stops.csv", []string{"code", "description", "road", "lat", "lng"}, stops, minBusStops, func(s busStop) []string {
+	err = writeCSV(transitDir, "bus_stops.csv", []string{"code", "description", "road", "lat", "lng"}, stops, minBusStops, func(s busStop) []string {
 		return []string{s.Code, s.Description, s.Road, ftoa(s.Lat), ftoa(s.Lng)}
 	})
 	if err != nil {
@@ -58,7 +58,7 @@ func snapshotBus(ctx context.Context, key string) error {
 	slices.SortFunc(routes, func(a, b busRoute) int {
 		return cmp.Or(cmp.Compare(a.Service, b.Service), cmp.Compare(a.Direction, b.Direction), cmp.Compare(a.Sequence, b.Sequence))
 	})
-	return writeCSV("bus_routes.csv", []string{"service", "direction", "sequence", "stop_code", "distance_km"}, routes, minBusRoutes, func(r busRoute) []string {
+	return writeCSV(transitDir, "bus_routes.csv", []string{"service", "direction", "sequence", "stop_code", "distance_km"}, routes, minBusRoutes, func(r busRoute) []string {
 		return []string{r.Service, strconv.Itoa(r.Direction), strconv.Itoa(r.Sequence), r.StopCode, distance(r.Distance)}
 	})
 }

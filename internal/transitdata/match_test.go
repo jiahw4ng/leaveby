@@ -98,12 +98,30 @@ func TestEnrich_Bus(t *testing.T) {
 	}
 }
 
+// Fares are charged on LTA's route distance. Google's runs longer: 16,605 m
+// and 10,649 m for these legs, which for 35 is a fare band higher.
+func TestEnrich_BusDistanceIsLTAs(t *testing.T) {
+	d := load(t)
+	for _, c := range []struct {
+		service  string
+		from, to core.Stop
+		wantM    float64
+	}{
+		{"975", stop("Aft Sg Gedong Camp", 1.416819, 103.701088), stop("Bt Panjang Stn/Blk 604", 1.380301, 103.762314), 16400},
+		{"35", stop("Tanah Merah Stn Exit 2", 1.32703, 103.94495), stop("Opp Changi Naval Base", 1.318287, 104.015266), 9700},
+	} {
+		got := enrichLeg(d, core.Leg{Mode: core.LegBus, RouteShortName: c.service, From: c.from, To: c.to, Distance: 99999})
+		require.InDelta(t, c.wantM, got.Distance, 0.001, c.service)
+	}
+}
+
 func TestEnrich_BusUnknown(t *testing.T) {
 	d := load(t)
-	l := core.Leg{Mode: core.LegBus, RouteShortName: "999X", From: stop("A", 1.3, 103.8), To: stop("B", 1.31, 103.81)}
+	l := core.Leg{Mode: core.LegBus, RouteShortName: "999X", From: stop("A", 1.3, 103.8), To: stop("B", 1.31, 103.81), Distance: 1234}
 	got := enrichLeg(d, l)
 	require.Empty(t, got.From.Code)
 	require.Empty(t, got.To.Code)
+	require.InDelta(t, 1234.0, got.Distance, 0.001, "the router's distance is kept")
 
 	far := core.Leg{Mode: core.LegBus, RouteShortName: "975", From: stop("Somewhere", 1.3, 103.9), To: stop("Else", 1.31, 103.91)}
 	require.Empty(t, enrichLeg(d, far).From.Code, "no stop of 975 within 250 m")

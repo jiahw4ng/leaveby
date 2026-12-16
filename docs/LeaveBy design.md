@@ -73,10 +73,10 @@ Core depends only on interfaces. The google adapter implements Router; transitda
 
 ```
 cmd/leaveby/main.go      config, wiring, starts bot loop and river worker
-cmd/ltasnapshot/         refreshes the embedded LTA data (make lta-data)
+cmd/ltasnapshot/         refreshes the embedded LTA and fare data (make lta-data)
 cmd/try/                 runs one plan against the live APIs (make try)
 internal/core/           planning logic, no I/O
-internal/fares/          embedded fare tables and fare calculation, no I/O
+internal/fares/          embedded fare tables, bus categories and holidays; fare calculation, no I/O
 internal/google/         routing against Google Routes API
 internal/transitdata/    embedded LTA bus stops, bus routes and station codes; adds codes to itineraries
 internal/onemap/         place search, reverse geocode, token refresh
@@ -90,8 +90,8 @@ migrations/              goose SQL migrations
 
 | Package | Responsible for | Depends on |
 | --- | --- | --- |
-| core | Latest departure, route options, safe departure, fallback, recheck decisions | Router, BusArrivals, TrainAlerts, Clock interfaces; fares |
-| fares | Journey fare for a fare type and departure time | none (embedded data) |
+| core | Latest departure, route options, safe departure, fallback, recheck decisions | Router, BusArrivals, TrainAlerts, Clock interfaces; a FareFunc |
+| fares | Journey fare for a fare type and departure time | core types; embedded CSVs |
 | google | Implements Router against Google Routes API | Google's Go client, API key |
 | transitdata | Matches Google's stops to LTA bus stop and station codes; lists stops passed | core types; embedded CSVs |
 | onemap | Place search and reverse geocode against OneMap; manages the OneMap token | net/http, TokenStore interface |
@@ -264,21 +264,28 @@ For the leave-latest route this is the question the search's last refine request
 
 ### Fares
 
-Google returns no fare in Singapore (`transitFare` is empty), so core computes fares from the data.gov.sg tables, embedded in the binary:
+Google returns no fare in Singapore (`transitFare` is empty), so `internal/fares` computes card fares from PTC's tables on data.gov.sg, embedded in the binary. core gets them as a `FareFunc` for the user's fare type, so core does not import fares.
 
-| Table | Dataset | Shape |
+| Data | Source | Embedded as |
 | --- | --- | --- |
-| MRT and LRT | `d_2ca29f673b89e0cfddbb7c74516fa4d3` | By fare type, distance band and time band: "Before 7.45am (Weekdays excluding public holidays)" or "All other timings" |
-| Trunk bus | `d_828dcf144fe4f82c85c53d15a19e920f` | By distance band, one column per fare type |
-| Express bus | `d_bf2ed06b8fcda382b0f83133b174e07f` | By distance band, one column per fare type |
-| Feeder bus | `d_5c9bcc72089fb094f654ebf10854feda` | One flat fare per fare type |
+| Trunk bus fares | `d_828dcf144fe4f82c85c53d15a19e920f` | `fares.csv`, table `basic`: one row per distance band, one column per fare type |
+| Express bus fares | `d_bf2ed06b8fcda382b0f83133b174e07f` | `fares.csv`, table `express` |
+| Feeder bus fare | `d_5c9bcc72089fb094f654ebf10854feda` | `fares.csv`, table `feeder`: one flat fare per fare type |
+| MRT and LRT fares | `d_2ca29f673b89e0cfddbb7c74516fa4d3` | Not embedded: checked when refreshing (below) |
+| Bus service categories | DataMall BusServices: `TRUNK`, `FEEDER`, `EXPRESS`, `CITY_LINK` | `bus_services.csv` |
+| Public holidays | data.gov.sg collection 691, one dataset per year | `holidays.csv` |
 
 - **Fare types:** card fares for adult, student, senior citizen, workfare transport concession and persons with disabilities. The user's type is `users.fare_type`.
-- **Whole-journey distance:** a journey is charged once, on the total distance of all its transit legs (walking excluded), not per leg. Bus distances come from BusRoutes' `Distance` between the matched stops; train distances from Google's step `distanceMeters`. Adding per-leg fares roughly doubles the price: for bus 158, NE and PE from Bartley to Oasis, per-leg fares add up to $4.24, while the 10.0 km total gives $1.86, matching OneMap.
-- **Mixed bus and rail:** trunk bus and MRT/LRT adult card fares are identical at every distance band, so one lookup covers both. The feeder bus flat fare equals the first distance band, so feeder legs simply count towards the total distance.
-- **Express buses:** if a journey includes an express bus, use the express table for the whole journey distance and mark the fare as approximate.
-- **Early-morning MRT band:** applies to journeys departing before 7.45am on weekdays that are not public holidays. Public holidays are a short list hard-coded in `internal/fares` and updated once a year; trips are only ever today or tomorrow.
-- **Checking:** tests compare computed adult fares with the fares OneMap gave on 15 Dec 2026, when it still did routing. 4 of 5 itineraries matched exactly; bus 146, NE and PE was $1.90 computed against $1.94 from OneMap, probably because official fare distances differ slightly from OneMap's leg distances.
+- **Whole-journey distance:** a journey is charged once, on the total distance of its rides (walking excluded), not per ride. Each ride's distance is rounded to 0.1 km, the bands' unit. Bus distances are LTA's: transitdata replaces a matched bus leg's distance with BusRoutes' `Distance` between its stops. Google's runs longer (bus 35, Tanah Merah to Changi Naval Base: 10.6 km against LTA's 9.7 km, a band apart). Train distances are Google's step `distanceMeters`. Adding per-ride fares roughly doubles the price: for 158, NE and PE from Bartley to Oasis, they add up to $4.24, while the 10.0 km total gives $1.86, matching OneMap.
+- **Bus and rail:** the MRT and LRT table at "All other timings" equals the trunk bus table for every fare type and band, so one `basic` table covers both. A feeder bus counts its distance like any ride; a journey on feeder buses alone pays the flat fare.
+- **Express and City Direct buses:** a journey that includes one is charged on the express table for its whole distance. That is the basic fare plus a fixed premium ($1 adult, 50–70 cents concession), but whether the premium applies once per journey or per express ride is not published, so the fare is marked approximate (shown as "~$2.49").
+- **Morning pre-peak discount:** tapping in at a rail station before 7.45am on a weekday that is not a public holiday takes up to 50 cents off the rail part of the journey, never more than that part's fare. Bus rides are charged in full.
+- **Free morning off-peak rides** (since 27 Dec 2025, no end date announced): tapping in at an NEL station from Kovan to Punggol Coast (NE13–NE18) or at any Sengkang or Punggol LRT station, before 7.30am or from 9.00am to 9.45am on such a weekday, makes the journey's first rail trip free. From 7.30am to 7.44am these stations get the pre-peak discount instead.
+- **Rail part:** the journey's first run of train rides with no bus between them. Its fare is what it adds to the journey: the fare up to its end minus the fare before it. This reproduces PTC's worked examples. Feeder 232 then 2.6 km of NS: $1.49, or $1.28 before 7.45am, because the train's share was only 21 cents. Compassvale LRT and the NEL (3.2 km), then bus 325: $1.49, or $0.99 from 7.30am. The tap-in is taken as the train's departure; the real tap-in is a few minutes earlier, so a departure just after a cut-off may still get a discount that is not shown.
+- **Approximate fares:** a journey that includes an express bus, a bus not matched to LTA's stops (charged on Google's distance) or a service LTA does not list, or a morning discount in a year whose holidays are not published yet (it assumes a working day).
+- **No fare:** a ride other than bus, MRT or LRT, or one without a distance. The route then ranks last for cheapest. A walk-only route is free.
+- **Refreshing:** `make lta-data` fetches all of the above. It refuses to embed the fares if the rail table stops matching the trunk table at "All other timings", or if its "Before 7.45am" band stops being the normal fare less the discount (up to 50 cents). Either means the fare rules changed and `internal/fares` needs updating. Run it after each year's fare review (fares change in late December) and when next year's holidays are published.
+- **Checking:** tests use PTC's four pre-peak examples (adult, senior and student, regular and discounted) and the Bartley to Oasis fare. Live: Bartley to Oasis $1.86; Punggol to Dhoby Ghaut boarding before 7.30am, $0.00; Sungei Gedong Camp to Changi Naval Base, $2.57, the over 40.2 km cap.
 
 ### Rechecks (UC03)
 
@@ -553,8 +560,9 @@ Every handler checks that the trip belongs to the user who tapped it.
 | OneMap search (`/api/common/elastic/search`) | UC07: place name, postal code or address to coordinates | None | bot |
 | OneMap reverse geocode | UC07: Telegram location to nearest address | Token | bot |
 | Google Routes API, `computeRoutes` (transit) | UC01, UC04, full re-routes: up to 6 itineraries for an arrival or departure time | API key (`X-Goog-Api-Key`), field mask header | core via google adapter |
-| LTA DataMall BusStops, BusRoutes | Bus stop codes and service stop order, snapshotted by `make lta-data` | AccountKey header | cmd/ltasnapshot only |
+| LTA DataMall BusStops, BusRoutes, BusServices | Bus stop codes, service stop order and distances, service categories, snapshotted by `make lta-data` | AccountKey header | cmd/ltasnapshot only |
 | LTA DataMall static data, Train Station Codes | Station codes, snapshotted by `make lta-data` | None | cmd/ltasnapshot only |
+| data.gov.sg fare tables and public holidays | Card fares, holidays, snapshotted by `make lta-data` | None (rate limited; it retries on 429) | cmd/ltasnapshot only |
 | LTA DataMall Bus Arrival | Cheap rechecks: live ETAs at the first bus stop, with Monitored (1 = bus location, 0 = schedule). Path /ltaodataservice/v3/BusArrival | AccountKey header | core via lta adapter |
 | LTA DataMall Train Service Alerts | Rechecks: Status and AffectedSegments (line and stations); Message as notes only. Path /ltaodataservice/TrainServiceAlerts | AccountKey header | core via lta adapter |
 | Telegram Bot API | Receiving updates, sending and editing messages | Bot token | bot, jobs |
@@ -619,8 +627,9 @@ OneMap routing is no longer used; its rows are kept for the record. OneMap searc
 | LTA Train Station Codes (DataMall static data, saved Jan 2025) | `PTC` and `STC` are Punggol and Sengkang on the LRT, as in OneMap; Bayfront and Marina Bay are still listed as `CE1` and `CE2`, while OneMap returns `CC34` for Bayfront | Prefer CC codes on CC legs; map `CE1` and `CE2` to `CC34` and `CC33` in the disruption check |
 | LTA Bus Services (guide v6.11) | Only dispatch frequency ranges (e.g. 10-16 min) and first and last bus times are published, not bus timetables | OneMap's bus times are probably estimates; rely on live rechecks for bus-first routes |
 | LTA DataMall (guide v6.11) | No live train arrival API; GTFS Realtime trip updates cover disruptions only | Train legs use the schedule plus the disruption check |
-| data.gov.sg fare tables | Five card fare types; the MRT and LRT table has an early-morning weekday band; the feeder bus table is one flat fare; trunk bus and MRT/LRT adult card fares are identical by distance | `users.fare_type` uses these five types; fares depend on departure time; one lookup on total journey distance |
+| data.gov.sg fare tables | Five card fare types; the MRT and LRT table has an early-morning weekday band, exactly the normal fare less up to 50 cents; the feeder bus table is one flat fare; trunk bus and MRT/LRT card fares are identical by distance for every fare type; express fares are trunk fares plus a fixed premium per fare type; the rail table spells "Persons with diabilities" | `users.fare_type` uses these five types; fares depend on departure time; one lookup on total journey distance |
 | OneMap routing vs fare tables | Looking up the total transit distance matched OneMap's fare for 4 of 5 itineraries; the fifth was 4 cents lower | Compute fares on whole-journey distance |
+| PTC fare rules (16 Dec 2026) | The pre-peak discount is "$0.50 or the fare for the train trip of the journey, whichever is lower", and bus rides keep their fare; since 27 Dec 2025 NE13–NE18 and the Sengkang and Punggol LRT give a free first rail trip before 7.30am and 9.00–9.45am; City Direct services charge express fares | Discount only the rail part; model the free rides |
 
 ### Findings from Google Routes API tests (16 Dec 2026)
 
@@ -648,6 +657,7 @@ Routing moved from OneMap to Google Routes API (`computeRoutes`, `travelMode: TR
 | Circle Line stage 6 | Google routes through Keppel, Cantonment and Prince Edward Road (open 2026); LTA's station file does not list them | Added to the station table by `cmd/ltasnapshot` |
 | Station file | DataMall's PublicTransportRelated copy of Train Station Codes is from Jun 2023 (no TEL stage 4, Punggol Coast, Hume or Teck Lee); the Geospatial copy is from Jan 2025 | Snapshot the Geospatial copy |
 | Bus static files | DataMall's BusStops, BusRoutes and BusServices zips are samples (4 stops, 148 route rows, 7 services) | Snapshot buses from the API |
+| Bus distances | A bus step's `distanceMeters` runs longer than LTA's route distance: 975, 16.6 km against 16.4 km; 35, 10.6 km against 9.7 km | Charge bus fares on BusRoutes distances |
 
 ### Failure handling
 
@@ -667,7 +677,7 @@ Most tests run against core with fakes and need no network. Only contract tests 
 | Layer | What is tested | How |
 | --- | --- | --- |
 | core | Latest departure, route keys, route options, safe departure, fallback, recheck outcomes, mode filters | Unit tests with a fake router built from small hand-made timetables, and a fake clock. Like Google, it answers arrive-by and depart-at queries with up to 6 itineraries, can ignore the mode hint, and can hide runs or fail at given times |
-| fares | Fare per fare type, distance and time band | Table tests; OneMap's adult fares from saved responses as expected values |
+| fares | Fare per fare type, distance, bus category and morning discount | PTC's worked examples as expected values; hand-built itineraries |
 | google | Request building, parsing into itineraries, retries | Responses built by hand in Go, shaped like real ones but not saved Google output, because of the caching terms; a local HTTP server for the field mask, key and retry behaviour |
 | transitdata | Stop and station matching | Real LTA data and stop names and locations from live Google answers: bus stops matched on 7 services, and stations passed agreeing with Google's stop counts |
 | onemap, lta | Parsing responses into domain types | Saved real JSON responses in `testdata/`, including no-ETA buses and disruption alerts |
@@ -742,7 +752,7 @@ Secrets live in `.env`, which is git-ignored. Logs are structured JSON via `log/
 
 ## Open questions
 
-- [ ] What is the exact fare rule for a journey that includes an express bus? The MVP uses the express table for the whole journey and marks the fare as approximate. --> just approx
+- [x] What is the exact fare rule for a journey that includes an express bus? Decided: the express table for the whole journey, marked approximate.
 
 ## Future improvements
 

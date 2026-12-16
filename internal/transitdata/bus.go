@@ -1,6 +1,7 @@
 package transitdata
 
 import (
+	"math"
 	"strings"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
@@ -11,8 +12,8 @@ import (
 // 167 m off.
 const maxStopM = 250
 
-// matchBus fills in the LTA codes of a bus leg's stops, and the stops it
-// passes on the way.
+// matchBus fills in the LTA codes of a bus leg's stops and the stops it
+// passes on the way, and replaces the router's distance with LTA's.
 //
 // Matching by distance alone fails: the stop across the road is often only
 // 27-75 m away, and Google's location can be 167 m off. So only the stops
@@ -35,8 +36,12 @@ func (d *Data) matchBus(l core.Leg) (core.Leg, bool) {
 	if best == nil {
 		return l, false
 	}
-	l.From.Code, l.To.Code = best.dir[best.board].code, best.dir[best.alight].code
+	board, alight := best.dir[best.board], best.dir[best.alight]
+	l.From.Code, l.To.Code = board.code, alight.code
 	l.Intermediate = toStops(best.dir[best.board+1 : best.alight])
+	if km := alight.km - board.km; km >= 0 { // false when either is NaN
+		l.Distance = math.Round(km * 1000)
+	}
 	return l, true
 }
 
@@ -93,7 +98,7 @@ func sameStopName(lta, router string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(lta), " "), strings.Join(strings.Fields(router), " "))
 }
 
-func toStops(stops []busStop) []core.Stop {
+func toStops(stops []routeStop) []core.Stop {
 	if len(stops) == 0 {
 		return nil
 	}

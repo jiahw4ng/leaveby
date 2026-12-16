@@ -59,7 +59,7 @@ func snapshotStations(ctx context.Context) error {
 		return err
 	}
 	stations = withExtras(stations)
-	return writeCSV("stations.csv", []string{"code", "name", "line"}, stations, minStations, func(s station) []string {
+	return writeCSV(transitDir, "stations.csv", []string{"code", "name", "line"}, stations, minStations, func(s station) []string {
 		return []string{s.code, s.name, s.line}
 	})
 }

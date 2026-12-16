@@ -48,7 +48,10 @@ type Leg struct {
 	StopCount int       `json:"stop_count,omitempty"`
 	Start     time.Time `json:"start"`
 	End       time.Time `json:"end"`
-	Distance  float64   `json:"distance"` // metres
+	// Distance is in metres, as the router measured it, except on a bus
+	// leg matched to LTA's stops: then it is LTA's route distance between
+	// them (BusRoutes), the distance fares are charged on.
+	Distance float64 `json:"distance"`
 }
 
 // Itinerary is one way to make the trip.

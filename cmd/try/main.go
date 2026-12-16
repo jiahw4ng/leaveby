@@ -25,6 +25,7 @@ import (
 
 	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
+	"github.com/jiahw4ng/leaveby/internal/fares"
 	"github.com/jiahw4ng/leaveby/internal/google"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 	"github.com/jiahw4ng/leaveby/internal/transitdata"
@@ -48,6 +49,7 @@ func run() error {
 		noLRT    = flag.Bool("nolrt", false, "turn LRT off")
 		maxWalk  = flag.Int("maxwalk", 1000, "maximum walking distance, metres")
 		buffer   = flag.Int("buffer", 10, "buffer, minutes")
+		fareType = flag.String("fare", "adult", "fare type: "+strings.Join(fares.FareTypes, ", "))
 		record   = flag.String("record", "", "directory to save raw OneMap search responses in")
 		envFile  = flag.String("env", ".env", "file with ONEMAP_EMAIL, ONEMAP_PASSWORD and GOOGLE_MAPS_API_KEY")
 	)
@@ -103,6 +105,10 @@ func run() error {
 		return err
 	}
 	router := transitdata.WithCodes(gc, lta)
+	fc, err := fares.Load()
+	if err != nil {
+		return err
+	}
 	start, err := resolve(ctx, om, *from)
 	if err != nil {
 		return fmt.Errorf("-from: %w", err)
@@ -114,7 +120,7 @@ func run() error {
 
 	p := core.DefaultPrefs()
 	p.BusOn, p.MRTOn, p.LRTOn = !*noBus, !*noMRT, !*noLRT
-	p.MaxWalkM, p.BufferMin = *maxWalk, *buffer
+	p.MaxWalkM, p.BufferMin, p.FareType = *maxWalk, *buffer, *fareType
 	if !p.BusOn && !p.MRTOn && !p.LRTOn {
 		return errors.New("at least one mode must stay on")
 	}
@@ -122,7 +128,7 @@ func run() error {
 	fmt.Printf("From      %s  (%.6f, %.6f)\n", start.Name, start.LatLng.Lat, start.LatLng.Lng)
 	fmt.Printf("To        %s  (%.6f, %.6f)\n", end.Name, end.LatLng.Lat, end.LatLng.Lng)
 	fmt.Printf("Arrive by %s   (now %s)\n", arriveBy.Format("Mon 2 Jan 15:04"), now.Format("15:04:05"))
-	fmt.Printf("Prefs     bus %v, MRT %v, LRT %v, max walk %d m, buffer %d min\n\n", p.BusOn, p.MRTOn, p.LRTOn, p.MaxWalkM, p.BufferMin)
+	fmt.Printf("Prefs     bus %v, MRT %v, LRT %v, max walk %d m, buffer %d min, %s fares\n\n", p.BusOn, p.MRTOn, p.LRTOn, p.MaxWalkM, p.BufferMin, p.FareType)
 
 	pl := core.Planner{Router: router, Clock: clock.Real{}}
 	t0 := time.Now()
@@ -151,7 +157,8 @@ func run() error {
 	}
 	p = res.Prefs // safe departure and fallback search under the same rules as the offered routes
 
-	opts := core.RouteOptions(res.Search.Routes, nil)
+	fareOf := fc.For(p.FareType)
+	opts := core.RouteOptions(res.Search.Routes, fareOf)
 	fmt.Println("Route options:")
 	for i, o := range opts {
 		it := o.Itinerary
@@ -159,13 +166,14 @@ func run() error {
 		for j, l := range o.Labels {
 			labels[j] = strings.ReplaceAll(string(l), "_", " ")
 		}
-		fmt.Printf(" %d. [%s]\n    leave %s, arrive %s, %s, walk %.0f m, %d transfer(s)\n    %s\n",
-			i+1, strings.Join(labels, ", "), hhmmss(it.Start), hhmmss(it.End), it.Duration.Round(time.Minute), it.WalkDistance, it.Transfers, describe(it))
+		fmt.Printf(" %d. [%s]\n    leave %s, arrive %s, %s, walk %.0f m, %d transfer(s), %s\n    %s\n",
+			i+1, strings.Join(labels, ", "), hhmmss(it.Start), hhmmss(it.End), it.Duration.Round(time.Minute), it.WalkDistance, it.Transfers, fareText(o.Fare, o.HasFare), describe(it))
 	}
 
 	fmt.Println("\nAll on-time routes (latest run of each):")
 	for _, it := range res.Search.Routes {
-		fmt.Printf("    leave %s, arrive %s, walk %4.0f m  %s\n", hhmmss(it.Start), hhmmss(it.End), it.WalkDistance, describe(it))
+		f, ok := fareOf(it)
+		fmt.Printf("    leave %s, arrive %s, walk %4.0f m, %-6s  %s\n", hhmmss(it.Start), hhmmss(it.End), it.WalkDistance, fareText(f, ok), describe(it))
 	}
 
 	chosen := opts[0].Itinerary // leave latest
@@ -251,6 +259,14 @@ func describe(it core.Itinerary) string {
 		return "walk only"
 	}
 	return strings.Join(parts, " | ")
+}
+
+// fareText shows a fare as "$1.86", "~$2.49" when approximate, or "fare ?".
+func fareText(f core.Fare, ok bool) string {
+	if !ok {
+		return "fare ?"
+	}
+	return fmt.Sprintf("%s$%d.%02d", lo.Ternary(f.Approx, "~", ""), f.Cents/100, f.Cents%100)
 }
 
 // stopName shows a stop's name with its LTA code, or "?" when it had no

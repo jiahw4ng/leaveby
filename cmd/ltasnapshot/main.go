@@ -1,4 +1,5 @@
-// Command ltasnapshot refreshes the LTA data embedded in internal/transitdata:
+// Command ltasnapshot refreshes the public transport data embedded in the
+// binary. In internal/transitdata:
 //
 //   - bus_stops.csv: every bus stop (DataMall API, BusStops)
 //   - bus_routes.csv: every bus service's stops in order (DataMall API,
@@ -7,7 +8,16 @@
 //     "Train Station Codes and Chinese Names", a spreadsheet, plus the open
 //     stations it lacks; see extraStations)
 //
-// Run it when LTA changes bus routes (every few weeks) or a station opens,
+// In internal/fares:
+//
+//   - bus_services.csv: each bus service's category, trunk, feeder, express
+//     or City Direct (DataMall API, BusServices)
+//   - fares.csv: card fares by distance band and fare type (data.gov.sg)
+//   - holidays.csv: public holidays (data.gov.sg), for the morning rail
+//     discounts
+//
+// Run it when LTA changes bus routes (every few weeks), a station opens,
+// fares change (once a year, in December) or next year's holidays are out,
 // then review the diff and commit it:
 //
 //	make lta-data
@@ -28,8 +38,11 @@ import (
 	"strings"
 )
 
-// outDir is where the snapshots go, relative to the repository root.
-const outDir = "internal/transitdata/data"
+// Where the snapshots go, relative to the repository root.
+const (
+	transitDir = "internal/transitdata/data"
+	faresDir   = "internal/fares/data"
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -50,25 +63,31 @@ func run() error {
 	if err := snapshotBus(ctx, key); err != nil {
 		return err
 	}
-	return snapshotStations(ctx)
+	if err := snapshotStations(ctx); err != nil {
+		return err
+	}
+	if err := snapshotBusServices(ctx, key); err != nil {
+		return err
+	}
+	if err := snapshotFares(ctx); err != nil {
+		return err
+	}
+	return snapshotHolidays(ctx)
 }
 
-// writeCSV replaces outDir/name with header and rows, writing a temporary
+// writeCSV replaces dir/name with header and rows, writing a temporary
 // file first so a failure never leaves a half-written snapshot. It refuses
 // fewer than min rows.
-func writeCSV[T any](name string, header []string, rows []T, minRows int, record func(T) []string) error {
+func writeCSV[T any](dir, name string, header []string, rows []T, minRows int, record func(T) []string) error {
 	if len(rows) < minRows {
 		return fmt.Errorf("%s: only %d records, expected at least %d; not replaced", name, len(rows), minRows)
 	}
-	path := filepath.Join(outDir, name)
-	f, err := os.CreateTemp(outDir, name+".*")
+	path := filepath.Join(dir, name)
+	f, err := os.CreateTemp(dir, name+".*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err != nil {
-		return err
-	}
 	w := csv.NewWriter(f)
 	_ = w.Write(header)
 	for _, r := range rows {

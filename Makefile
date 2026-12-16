@@ -38,6 +38,6 @@ check: fmt-check lint test-race ## Everything CI would run
 try: ## Run the planner against live Google routing (OneMap for place search)
 	go run ./cmd/try -from "$(FROM)" -to "$(TO)" -arrive "$(ARRIVE)" $(ARGS)
 
-lta-data: ## Refresh LTA bus stops, bus routes and station codes (needs LTA_ACCOUNT_KEY)
+lta-data: ## Refresh bus stops, routes and services, station codes, fares and holidays (needs LTA_ACCOUNT_KEY)
 	go run ./cmd/ltasnapshot
-	git diff --stat -- internal/transitdata/data
+	git diff --stat -- internal/transitdata/data internal/fares/data

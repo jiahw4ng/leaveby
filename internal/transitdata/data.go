@@ -20,6 +20,7 @@ import (
 	"embed"
 	"encoding/csv"
 	"fmt"
+	"math"
 	"strconv"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
@@ -44,7 +45,15 @@ type busStop struct {
 
 // direction is one direction of a bus service: its stops in order. Loop
 // services have one direction, which starts and ends at the interchange.
-type direction []busStop
+type direction []routeStop
+
+// routeStop is a stop on a direction, with BusRoutes' distance from the
+// direction's first stop: the distance fares are charged on. km is NaN on
+// the few rows without one.
+type routeStop struct {
+	busStop
+	km float64
+}
 
 // station is one line's station: Paya Lebar is two stations, CC9 and EW8.
 type station struct {
@@ -90,9 +99,17 @@ func (d *Data) loadStops() error {
 func (d *Data) loadRoutes() error {
 	var service, dir string
 	return eachRecord("bus_routes.csv", func(r []string) error {
-		stop, ok := d.stops[r[3]]
+		s, ok := d.stops[r[3]]
 		if !ok {
 			return nil
+		}
+		stop := routeStop{busStop: s, km: math.NaN()}
+		if r[4] != "" {
+			km, err := strconv.ParseFloat(r[4], 64)
+			if err != nil {
+				return fmt.Errorf("bus route %s: bad distance %q", r[0], r[4])
+			}
+			stop.km = km
 		}
 		dirs := d.services[r[0]]
 		if r[0] != service || r[1] != dir {
