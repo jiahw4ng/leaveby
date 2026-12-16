@@ -3,6 +3,8 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -12,14 +14,16 @@ import (
 // keeps them, so anything that would not survive the database fails here
 // first.
 type MemStore struct {
-	mu    sync.Mutex
-	users map[int64]User
-	convs map[int64][]byte
+	mu     sync.Mutex
+	users  map[int64]User
+	convs  map[int64][]byte
+	trips  map[int64]Trip // scheduled trips, by Telegram user ID
+	lastID int64
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{users: map[int64]User{}, convs: map[int64][]byte{}}
+	return &MemStore{users: map[int64]User{}, convs: map[int64][]byte{}, trips: map[int64]Trip{}}
 }
 
 func (s *MemStore) User(_ context.Context, telegramID int64) (User, bool, error) {
@@ -66,6 +70,27 @@ func (s *MemStore) DeleteConversation(_ context.Context, telegramID int64) error
 	defer s.mu.Unlock()
 	delete(s.convs, telegramID)
 	return nil
+}
+
+func (s *MemStore) ScheduledTrip(_ context.Context, telegramID int64) (Trip, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.trips[telegramID]
+	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
+	return t, ok, nil
+}
+
+func (s *MemStore) ScheduleTrip(_ context.Context, telegramID int64, t Trip) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[telegramID]; !ok {
+		return 0, fmt.Errorf("no user with Telegram ID %d", telegramID)
+	}
+	s.lastID++
+	t.ID = s.lastID
+	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
+	s.trips[telegramID] = t
+	return t.ID, nil
 }
 
 // copyUser copies u's home, so callers never share it with the store.

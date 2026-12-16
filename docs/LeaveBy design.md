@@ -435,7 +435,7 @@ CREATE TABLE api_tokens (
 Notes:
 
 - **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before `/plan`.
-- **users.lead\_minutes:** not mapped into `core.Prefs` yet; it stays at its default until `/prefs` (UC05) sets it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
+- **users.lead\_minutes:** `bot.User.LeadMin`, not part of `core.Prefs`, since routing does not use it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
 - **trips.alert\_at:** latest departure minus `users.lead_minutes`, recomputed whenever either changes.
 - **trips.status:** `scheduled` while alerts are active. It becomes `on_the_way`, `cancelled` or `missed` from the user's buttons, and `expired` once the latest departure passes. Past trips are kept.
 - **trip\_checks:** one row per recheck. This records how the latest departure moved, which supports the accuracy measurement for the portfolio write-up.
@@ -446,7 +446,7 @@ Notes:
   - **`rail_stations`**: the LTA station codes the route boards, alights at or passes on MRT and LRT legs;
   - **the places**, through `origin_place_id` and `dest_place_id`. Their coordinates come from OneMap or the user's shared location, not Google, so the 30-day limit does not apply.
 
-  Rechecks use only these and LTA. Where the full route is shown again (`/trip`, the alert's leg summary), the bot plans the trip again from the places and `arrive_by`, about 2 Google requests, and shows the run whose route key matches. If none matches, it shows the stored times and route key's lines and services only. A full re-route replaces all of these values.
+  `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (`/trip`, the alert's leg summary), the bot plans the trip again from the places and `arrive_by`, about 2 Google requests, and shows the run whose route key matches. If none matches, it shows the stored times and route key's lines and services only. A full re-route replaces all of these values.
 - **conversations.data and route options:** the options shown by `/plan` are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
 - **api\_tokens:** one row per external API that issues expiring tokens; for now only OneMap, for reverse geocode. A restart reuses a stored token that is still valid instead of fetching a new one.
 
@@ -545,6 +545,7 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | None of these | `pick:none` | none |
 | Route option (UC01) | `opt:<index>` | options stored in `conversations.data` |
 | What if I miss it? (UC04) | `miss` | the chosen option and search in `conversations.data` |
+| Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data`; also shown under the UC04 answer |
 | Yes / No | `yes`, `no` | the current conversation step: confirm a place, set an alert, replace a trip, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |
 | I'm on my way | `trip:<id>:going` | `trips` |

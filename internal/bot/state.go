@@ -22,7 +22,7 @@ type Conversation struct {
 // Flows.
 const (
 	flowHome = "set_home"  // /start and /home (UC08)
-	flowPlan = "plan_trip" // /plan (UC01, UC04), with UC08 first if there is no home
+	flowPlan = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
 )
 
 // Steps.
@@ -35,7 +35,9 @@ const (
 	stepMinute       = "minute"        // arrival minute picker
 	stepRelax        = "relax"         // offer routes outside the user's filters, Yes or No (UC01 7b)
 	stepOptions      = "options"       // route options shown (UC01 8)
-	stepRoute        = "route"         // chosen route shown, with the UC04 button
+	stepRoute        = "route"         // chosen route shown, with the UC02 and UC04 buttons
+	stepReplaceTrip  = "replace_trip"  // a trip is already scheduled: replace it, Yes or No (UC02 1a)
+	stepAlertConfirm = "alert_confirm" // trip and alert time shown, Yes or No (UC02 2)
 )
 
 // What a place being resolved is for.
@@ -67,6 +69,9 @@ type planData struct {
 	Result  *core.PlanResult   `json:"result,omitempty"`
 	Options []core.RouteOption `json:"options,omitempty"`
 	Chosen  int                `json:"chosen"`
+	// SafeDeparture is the chosen route's safe departure, if one was found:
+	// a time worked out, kept for the trip (UC02).
+	SafeDeparture *time.Time `json:"safe_departure,omitempty"`
 }
 
 // Callback data. Telegram allows 64 bytes, so buttons carry short
@@ -83,4 +88,5 @@ const (
 	cbOption    = "opt"   // opt:<index>
 	cbStartElse = "start" // start somewhere other than home (UC01 1b)
 	cbMissed    = "miss"  // what if I miss it (UC04)
+	cbAlert     = "alert" // set an alert for the chosen route (UC02)
 )

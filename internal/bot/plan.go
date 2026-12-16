@@ -111,30 +111,46 @@ func (s *session) optionButton(ctx context.Context, key, value string) (bool, er
 		s.b.log().WarnContext(ctx, "safe departure", "user", s.user.TelegramID, "err", err)
 		safe.failed = true
 	}
+	p.SafeDeparture = nil
+	if safe.ok {
+		p.SafeDeparture = &safe.it.Start
+	}
 	s.conv.Step = stepRoute
 	return true, s.prompt(ctx, Message{
 		Text:    routeText(*p, s.from(), s.user.Home, safe, res.Prefs, s.now()),
-		Buttons: [][]Button{{{Text: "What if I miss it?", Data: cbMissed}}},
+		Buttons: [][]Button{{alertButton, {Text: "What if I miss it?", Data: cbMissed}}},
 	})
 }
 
-// routeButton shows the next option after the chosen route's latest
-// departure (UC04).
+// alertButton sets an alert for the chosen route (UC02).
+var alertButton = Button{Text: "🔔 Set alert", Data: cbAlert}
+
+// routeButton sets an alert for the chosen route (UC02), or shows the next
+// option after its latest departure (UC04).
 func (s *session) routeButton(ctx context.Context, key string) (bool, error) {
-	if key != cbMissed {
+	switch key {
+	case cbAlert:
+		return true, s.setAlert(ctx)
+	case cbMissed:
+		return true, s.missed(ctx)
+	default:
 		return false, nil
 	}
+}
+
+// missed shows the next option after the chosen route's latest departure
+// (UC04). The alert can still be set from its message.
+func (s *session) missed(ctx context.Context) error {
 	p := s.conv.Plan
 	chosen := p.Options[p.Chosen]
 	fb, err := s.b.Planner.Fallback(ctx, p.Result.Search, s.from().LatLng, p.To.LatLng,
 		core.MissedDepartAt(chosen.Itinerary.Start), p.ArriveBy, p.Result.Prefs)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "fallback", "user", s.user.TelegramID, "err", err)
-		return true, s.send(ctx, Message{Text: textFallbackDown}) // the button stays, to try again
+		return s.send(ctx, Message{Text: textFallbackDown}) // the button stays, to try again
 	}
 	s.dropPrompt(ctx)
-	s.end()
-	return true, s.send(ctx, Message{Text: fallbackText(fb, chosen.Itinerary)})
+	return s.prompt(ctx, Message{Text: fallbackText(fb, chosen.Itinerary), Buttons: [][]Button{{alertButton}}})
 }
 
 func (s *session) fareFunc(fareType string) core.FareFunc {

@@ -38,14 +38,11 @@ func getUser(ctx context.Context, q *storedb.Queries, telegramID int64) (bot.Use
 			BufferMin: int(r.BufferMinutes),
 			FareType:  r.FareType,
 		},
+		LeadMin: int(r.LeadMinutes),
 	}
 	if r.HomePlaceID != nil && r.HomeLat != nil && r.HomeLng != nil {
-		u.Home = &core.Place{
-			Name:       unstr(r.HomeLabel),
-			Address:    unstr(r.HomeAddress),
-			PostalCode: unstr(r.HomePostalCode),
-			LatLng:     core.LatLng{Lat: *r.HomeLat, Lng: *r.HomeLng},
-		}
+		h := place(r.HomeLabel, *r.HomeLat, *r.HomeLng, r.HomeAddress, r.HomePostalCode)
+		u.Home = &h
 	}
 	return u, true, nil
 }
@@ -67,6 +64,7 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 			LrtOn:          u.Prefs.LRTOn,
 			FareType:       u.Prefs.FareType,
 			BufferMinutes:  int32(u.Prefs.BufferMin),
+			LeadMinutes:    int32(u.LeadMin),
 			MaxWalkM:       int32(u.Prefs.MaxWalkM),
 		})
 		if err != nil {
@@ -77,14 +75,7 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 		}
 		var homeID *int64
 		if h := u.Home; h != nil {
-			id, err := q.InsertPlace(ctx, storedb.InsertPlaceParams{
-				UserID:     row.ID,
-				Label:      str(h.Name),
-				Lat:        h.LatLng.Lat,
-				Lng:        h.LatLng.Lng,
-				Address:    str(h.Address),
-				PostalCode: str(h.PostalCode),
-			})
+			id, err := insertPlace(ctx, q, row.ID, *h)
 			if err != nil {
 				return err
 			}
@@ -96,6 +87,26 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 		return fmt.Errorf("store: save user: %w", err)
 	}
 	return nil
+}
+
+func insertPlace(ctx context.Context, q *storedb.Queries, userID int64, p core.Place) (int64, error) {
+	return q.InsertPlace(ctx, storedb.InsertPlaceParams{
+		UserID:     userID,
+		Label:      str(p.Name),
+		Lat:        p.LatLng.Lat,
+		Lng:        p.LatLng.Lng,
+		Address:    str(p.Address),
+		PostalCode: str(p.PostalCode),
+	})
+}
+
+func place(label *string, lat, lng float64, address, postalCode *string) core.Place {
+	return core.Place{
+		Name:       unstr(label),
+		Address:    unstr(address),
+		PostalCode: unstr(postalCode),
+		LatLng:     core.LatLng{Lat: lat, Lng: lng},
+	}
 }
 
 // samePlace reports whether a and b are both nil or hold the same place.

@@ -1,0 +1,29 @@
+-- Trips keep no itinerary (design: Storing trips). Scheduled trips are
+-- looked up by Telegram user ID, through users.
+
+-- name: GetScheduledTrip :one
+SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE u.telegram_user_id = $1 AND t.status = 'scheduled';
+
+-- CloseScheduledTrip ends the user's scheduled trip, if any, before a new
+-- one is saved: expired if its latest departure has passed, else cancelled.
+-- name: CloseScheduledTrip :exec
+UPDATE trips
+SET status = CASE WHEN latest_departure <= now() THEN 'expired' ELSE 'cancelled' END
+WHERE user_id = $1 AND status = 'scheduled';
+
+-- name: InsertTrip :one
+INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,
+                   latest_departure, safe_departure, first_board_at, board_deadline,
+                   rail_stations, alert_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id;

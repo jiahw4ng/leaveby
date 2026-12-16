@@ -108,7 +108,7 @@ func (b *Bot) load(ctx context.Context, u Update) (*session, error) {
 	}
 	if !ok || user.ChatID != u.ChatID {
 		if !ok {
-			user = User{TelegramID: u.UserID, Prefs: core.DefaultPrefs()}
+			user = NewUser(u.UserID, u.ChatID)
 		}
 		user.ChatID = u.ChatID
 		if err := b.Store.SaveUser(ctx, user); err != nil {
@@ -188,6 +188,10 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 		handled, err = s.optionButton(ctx, key, value)
 	case stepRoute:
 		handled, err = s.routeButton(ctx, key)
+	case stepReplaceTrip:
+		handled, err = s.replaceTripButton(ctx, key)
+	case stepAlertConfirm:
+		handled, err = s.alertConfirmButton(ctx, key)
 	}
 	if !handled && err == nil {
 		s.removeButtons(ctx, tap.MessageID)

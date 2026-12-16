@@ -18,6 +18,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/jiahw4ng/leaveby/internal/bot"
+	"github.com/jiahw4ng/leaveby/internal/clock"
 	"github.com/jiahw4ng/leaveby/internal/core"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 	"github.com/jiahw4ng/leaveby/internal/store"
@@ -98,7 +99,7 @@ func TestUser(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "no user yet")
 
-	u := bot.User{TelegramID: 42, ChatID: 420, Prefs: core.DefaultPrefs()}
+	u := bot.NewUser(42, 420)
 	require.NoError(t, s.SaveUser(ctx, u))
 	got, ok, err := s.User(ctx, 42)
 	require.NoError(t, err)
@@ -108,6 +109,7 @@ func TestUser(t *testing.T) {
 
 	u.ChatID = 421
 	u.Prefs = core.Prefs{BusOn: false, MRTOn: true, LRTOn: false, MaxWalkM: 500, BufferMin: 15, FareType: "student"}
+	u.LeadMin = 30
 	require.NoError(t, s.SaveUser(ctx, u))
 	got, _, err = s.User(ctx, 42)
 	require.NoError(t, err)
@@ -120,7 +122,8 @@ func TestUserHome(t *testing.T) {
 	places := func() int { return count(t, pool, `SELECT count(*) FROM places`) }
 
 	home := bartley
-	u := bot.User{TelegramID: 7, ChatID: 70, Prefs: core.DefaultPrefs(), Home: &home}
+	u := bot.NewUser(7, 70)
+	u.Home = &home
 	require.NoError(t, s.SaveUser(ctx, u))
 	got, _, err := s.User(ctx, 7)
 	require.NoError(t, err)
@@ -156,7 +159,7 @@ func TestConversation(t *testing.T) {
 	assert.False(t, ok)
 	require.Error(t, s.SaveConversation(ctx, 9, bot.Conversation{Flow: "plan_trip", Step: "day"}), "no user")
 
-	require.NoError(t, s.SaveUser(ctx, bot.User{TelegramID: 9, ChatID: 90, Prefs: core.DefaultPrefs()}))
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(9, 90)))
 	sgt := time.FixedZone("SGT", 8*3600)
 	to := oasis
 	c := bot.Conversation{Flow: "plan_trip", Step: "minute", PromptID: 123}
@@ -214,12 +217,17 @@ func TestConstraints(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 
-	p := core.DefaultPrefs()
-	p.FareType = "child"
-	assertViolation(t, "23514", s.SaveUser(ctx, bot.User{TelegramID: 1, ChatID: 1, Prefs: p})) // check_violation
+	u := bot.NewUser(1, 1)
+	u.Prefs.FareType = "child"
+	assertViolation(t, "23514", s.SaveUser(ctx, u)) // check_violation
+	u = bot.NewUser(1, 1)
+	u.LeadMin = 0
+	assertViolation(t, "23514", s.SaveUser(ctx, u))
 
 	home := bartley
-	require.NoError(t, s.SaveUser(ctx, bot.User{TelegramID: 1, ChatID: 1, Prefs: core.DefaultPrefs(), Home: &home}))
+	u = bot.NewUser(1, 1)
+	u.Home = &home
+	require.NoError(t, s.SaveUser(ctx, u))
 	insertTrip := `INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,
 		latest_departure, first_board_at, alert_at, status)
 		SELECT u.id, u.home_place_id, u.home_place_id, now(), 'k', now(), now(), now(), $1
@@ -230,6 +238,71 @@ func TestConstraints(t *testing.T) {
 	require.NoError(t, err, "past trips are kept")
 	_, err = pool.Exec(ctx, insertTrip, "scheduled")
 	assertViolation(t, "23505", err) // unique_violation: one trip at a time
+}
+
+func TestTrips(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+
+	_, ok, err := s.ScheduledTrip(ctx, 5)
+	require.NoError(t, err)
+	assert.False(t, ok)
+	_, err = s.ScheduleTrip(ctx, 5, bot.Trip{From: bartley, To: oasis})
+	require.Error(t, err, "no user")
+
+	home := bartley
+	u := bot.NewUser(5, 50)
+	u.Home = &home
+	require.NoError(t, s.SaveUser(ctx, u))
+
+	sgt := clock.SGT
+	soon := time.Now().In(sgt).Add(time.Hour).Truncate(time.Second)
+	trip := bot.Trip{
+		From: bartley, To: oasis, ArriveBy: soon.Add(45 * time.Minute),
+		Plan: core.TripPlan{
+			RouteKey: "BUS:158:62071>62139|MRT:NE:NE12>NE17", LatestDeparture: soon, SafeDeparture: soon.Add(-10 * time.Minute),
+			FirstBoardAt: soon.Add(3 * time.Minute), BoardDeadline: soon.Add(6 * time.Minute),
+			RailStations: []string{"NE12", "NE13", "NE17"},
+		},
+		AlertAt: soon.Add(-15 * time.Minute),
+	}
+	id, err := s.ScheduleTrip(ctx, 5, trip)
+	require.NoError(t, err)
+	got, ok, err := s.ScheduledTrip(ctx, 5)
+	require.NoError(t, err)
+	require.True(t, ok)
+	trip.ID = id
+	assert.Equal(t, trip, got)
+	assert.Equal(t, 2, count(t, pool, `SELECT count(*) FROM places`), "the trip starts from the home's row")
+
+	// Optional times and no stations, from somewhere else.
+	other := bot.Trip{
+		From: oasis, To: bartley, ArriveBy: soon.Add(time.Hour),
+		Plan:    core.TripPlan{RouteKey: "BUS:146:62101>65009", LatestDeparture: soon.Add(10 * time.Minute), FirstBoardAt: soon.Add(15 * time.Minute)},
+		AlertAt: soon.Add(-5 * time.Minute),
+	}
+	id2, err := s.ScheduleTrip(ctx, 5, other)
+	require.NoError(t, err)
+	got, _, err = s.ScheduledTrip(ctx, 5)
+	require.NoError(t, err)
+	other.ID, other.Plan.RailStations = id2, []string{}
+	assert.Equal(t, other, got)
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM trips WHERE status = 'scheduled'`))
+	assert.Equal(t, "cancelled", status(t, pool, id), "replaced before it left")
+
+	// A replaced trip whose latest departure has passed expired instead.
+	_, err = pool.Exec(ctx, `UPDATE trips SET latest_departure = now() - interval '1 minute' WHERE id = $1`, id2)
+	require.NoError(t, err)
+	_, err = s.ScheduleTrip(ctx, 5, trip)
+	require.NoError(t, err)
+	assert.Equal(t, "expired", status(t, pool, id2))
+}
+
+func status(t *testing.T, pool *pgxpool.Pool, tripID int64) string {
+	t.Helper()
+	var st string
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT status FROM trips WHERE id = $1`, tripID).Scan(&st))
+	return st
 }
 
 func assertViolation(t *testing.T, code string, err error) {

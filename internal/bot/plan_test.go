@@ -66,13 +66,13 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
 		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>\n\n🚶 500 m · 🔁 1 transfer · 💳 $1.10",
 	)
-	require.Equal(t, []string{"What if I miss it?"}, h.labels())
+	require.Equal(t, []string{"🔔 Set alert", "What if I miss it?"}, h.labels())
 
 	// Missing 12:17, the next 158 boards 12:30 and arrives 13:05.
 	h.tap("What if I miss it?")
 	requireContains(t, h.last(), "If you miss the <b>12:17</b> departure, the next option leaves at <b>12:27</b> and arrives at <b>13:05</b>, <b>5 min late</b>")
-	require.False(t, h.inFlow(), "the Google results are dropped with the conversation")
-	require.Empty(t, h.labels())
+	require.Equal(t, []string{"🔔 Set alert"}, h.labels(), "the alert can still be set")
+	require.Empty(t, h.sender.get(h.sender.count()-1).buttons, "the route's buttons are gone")
 }
 
 func TestPlan_StartSomewhereElse(t *testing.T) {

@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"time"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
@@ -66,12 +67,37 @@ type Fares interface {
 	For(fareType string) core.FareFunc
 }
 
-// User is a LeaveBy user, as the users table will hold them.
+// User is a LeaveBy user, as the users table holds them.
 type User struct {
 	TelegramID int64       `json:"telegram_id"`
 	ChatID     int64       `json:"chat_id"`
 	Home       *core.Place `json:"home,omitempty"` // nil until set (UC08)
 	Prefs      core.Prefs  `json:"prefs"`
+	// LeadMin is how many minutes before the latest departure the alert
+	// goes (users.lead_minutes, 5 to 120). Set in /prefs (UC05).
+	LeadMin int `json:"lead_min"`
+}
+
+// DefaultLeadMin is a new user's lead time, the users table's default.
+const DefaultLeadMin = 15
+
+// NewUser returns a new user with the default preferences and lead time.
+func NewUser(telegramID, chatID int64) User {
+	return User{TelegramID: telegramID, ChatID: chatID, Prefs: core.DefaultPrefs(), LeadMin: DefaultLeadMin}
+}
+
+// Lead returns LeadMin as a duration.
+func (u User) Lead() time.Duration { return time.Duration(u.LeadMin) * time.Minute }
+
+// Trip is a scheduled trip (UC02), as the trips table holds it. It keeps no
+// itinerary: see core.TripPlan.
+type Trip struct {
+	ID       int64
+	From, To core.Place
+	ArriveBy time.Time
+	Plan     core.TripPlan
+	// AlertAt is the latest departure minus the user's lead time.
+	AlertAt time.Time
 }
 
 // Store keeps users and their conversations, keyed by Telegram user ID.
@@ -84,4 +110,13 @@ type Store interface {
 	Conversation(ctx context.Context, telegramID int64) (c Conversation, ok bool, err error)
 	SaveConversation(ctx context.Context, telegramID int64, c Conversation) error
 	DeleteConversation(ctx context.Context, telegramID int64) error
+
+	// ScheduledTrip returns the user's scheduled trip; ok is false if there
+	// is none. Its latest departure may have passed.
+	ScheduledTrip(ctx context.Context, telegramID int64) (t Trip, ok bool, err error)
+	// ScheduleTrip saves t as the user's scheduled trip and returns its ID.
+	// Any trip already scheduled is closed in the same step (cancelled, or
+	// expired if its latest departure has passed), so a failed save keeps it
+	// (UC02 guarantees). The user must exist.
+	ScheduleTrip(ctx context.Context, telegramID int64, t Trip) (id int64, err error)
 }

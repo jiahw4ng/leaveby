@@ -43,6 +43,10 @@ const (
 	textFallbackDown  = "I couldn't check the next option right now. Please try again."
 	textRideHailing   = "Consider a taxi or ride-hailing."
 
+	textDeparturePassed = "That departure has passed. Use /plan to plan again."
+	textReplacingTrip   = "OK, replacing your trip."
+	textNoAlert         = "OK, no alert set."
+
 	// shareLocation is the hint for sharing a location, the most accurate
 	// way to give a place.
 	shareLocation = "share your location (📎 › Location)"
@@ -400,6 +404,40 @@ func facts(it core.Itinerary, f core.Fare, hasFare bool) string {
 // numbers.
 func shortFacts(it core.Itinerary, f core.Fare, hasFare bool) string {
 	return fmt.Sprintf("🚶 %s · 🔁 %d · 💳 %s", metres(it.WalkDistance), it.Transfers, fareText(f, hasFare))
+}
+
+// tripSummary is a trip's latest departure and arrival, as UC02 shows it.
+func tripSummary(t Trip, now time.Time) string {
+	return fmt.Sprintf("🕐 Leave by <b>%s</b> to reach <b>%s</b> by %s %s",
+		hhmm(t.Plan.LatestDeparture), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
+}
+
+// replaceTripText asks whether to replace the scheduled trip (UC02 1a).
+func replaceTripText(old Trip, now time.Time) string {
+	return "You already have a trip:\n" + tripSummary(old, now) + "\n\nReplace it with this one?"
+}
+
+func keepTripText(old Trip) string {
+	return "OK, keeping your trip to <b>" + placeName(old.To) + "</b>."
+}
+
+// confirmAlertText shows the trip and its alert time, or that the alert
+// time has passed (UC02 2, 2a).
+func confirmAlertText(t Trip, leadMin int, now time.Time) string {
+	out := "Set an alert for this trip?\n\n" + tripSummary(t, now) + "\n"
+	if !t.AlertAt.After(now) {
+		return out + fmt.Sprintf("🔔 The alert time, %s, has passed, so I'll alert you straight away.", hhmm(t.AlertAt))
+	}
+	return out + fmt.Sprintf("🔔 Alert at <b>%s</b>, %d min before", hhmm(t.AlertAt), leadMin)
+}
+
+// alertSetText confirms the saved trip (UC02 4).
+func alertSetText(t Trip, now time.Time) string {
+	out := "🔔 Alert set.\n" + tripSummary(t, now) + "\n"
+	if !t.AlertAt.After(now) {
+		return out + "I'll alert you straight away."
+	}
+	return out + "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 }
 
 // fallbackText is UC04: the next option after the latest departure, or
