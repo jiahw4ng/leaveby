@@ -24,12 +24,17 @@ const maxStopM = 250
 // the exception was "Punggol Interchange" for LTA's "Punggol Int", which the
 // nearest-stop rule still matched).
 //
+// A service can call at two stops of the same name: 160 calls at W'lands
+// Checkpt 46101 on its way to Johor Bahru and at 46109, 53 m away, on its way
+// back. Between stops that tie on name, the alighting stop the router's stop
+// count points at wins over the nearer one.
+//
 // ok is false when the service is unknown or no direction fits; the leg is
 // then left as it was.
 func (d *Data) matchBus(l core.Leg) (core.Leg, bool) {
 	var best *busMatch
 	for _, dir := range d.services[l.RouteShortName] {
-		if m, ok := matchDirection(dir, l.From, l.To); ok && m.better(best) {
+		if m, ok := matchDirection(dir, l); ok && m.better(best) {
 			best = &m
 		}
 	}
@@ -49,49 +54,67 @@ func (d *Data) matchBus(l core.Leg) (core.Leg, bool) {
 type busMatch struct {
 	dir           direction
 	board, alight int
-	names         int     // how many of the two matched by name
-	offM          float64 // total distance from the router's locations
+	score
 }
 
-// better reports whether m beats other: more name matches, then closer.
-func (m busMatch) better(other *busMatch) bool {
-	if other == nil {
-		return true
-	}
-	if m.names != other.names {
-		return m.names > other.names
-	}
-	return m.offM < other.offM
+// score ranks a candidate stop, or a pair of them: more name matches first,
+// then agreement with the router's stop count, then the shorter total
+// distance from the router's locations.
+type score struct {
+	names, counts int
+	offM          float64
 }
 
-func matchDirection(dir direction, from, to core.Stop) (busMatch, bool) {
-	board, nameB, offB, ok := closestStop(dir, 0, from)
+func (s score) beats(o score) bool {
+	if s.names != o.names {
+		return s.names > o.names
+	}
+	if s.counts != o.counts {
+		return s.counts > o.counts
+	}
+	return s.offM < o.offM
+}
+
+func (s score) plus(o score) score {
+	return score{s.names + o.names, s.counts + o.counts, s.offM + o.offM}
+}
+
+// better reports whether m beats other.
+func (m busMatch) better(other *busMatch) bool { return other == nil || m.beats(other.score) }
+
+func matchDirection(dir direction, l core.Leg) (busMatch, bool) {
+	board, sb, ok := closestStop(dir, 0, l.From, -1)
 	if !ok {
 		return busMatch{}, false
 	}
-	alight, nameA, offA, ok := closestStop(dir, board+1, to)
+	want := -1 // the alighting index the stop count gives
+	if l.StopCount > 0 {
+		want = board + l.StopCount
+	}
+	alight, sa, ok := closestStop(dir, board+1, l.To, want)
 	if !ok {
 		return busMatch{}, false
 	}
-	return busMatch{dir: dir, board: board, alight: alight, names: nameB + nameA, offM: offB + offA}, true
+	return busMatch{dir: dir, board: board, alight: alight, score: sb.plus(sa)}, true
 }
 
-// closestStop finds s among dir's stops from index start: a stop with s's
-// name within maxStopM, else the nearest within maxStopM. Ties keep the
-// earlier stop, so a loop service boards at the start of the loop.
-func closestStop(dir direction, start int, s core.Stop) (i, nameMatch int, offM float64, ok bool) {
+// closestStop finds s among dir's stops from index start, within maxStopM:
+// the best by score, where index want (if not -1) counts as agreeing with
+// the stop count. Ties keep the earlier stop, so a loop service boards at
+// the start of the loop.
+func closestStop(dir direction, start int, s core.Stop, want int) (i int, best score, ok bool) {
 	i = -1
 	for j := start; j < len(dir); j++ {
 		off := core.DistanceM(dir[j].latLng, s.LatLng)
 		if off > maxStopM {
 			continue
 		}
-		named := boolInt(sameStopName(dir[j].description, s.Name))
-		if i < 0 || named > nameMatch || (named == nameMatch && off < offM) {
-			i, nameMatch, offM = j, named, off
+		sc := score{names: boolInt(sameStopName(dir[j].description, s.Name)), counts: boolInt(j == want), offM: off}
+		if i < 0 || sc.beats(best) {
+			i, best = j, sc
 		}
 	}
-	return i, nameMatch, offM, i >= 0
+	return i, best, i >= 0
 }
 
 func sameStopName(lta, router string) bool {

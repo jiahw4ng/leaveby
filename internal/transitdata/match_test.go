@@ -174,13 +174,13 @@ func TestEnrich_StationUnknownLine(t *testing.T) {
 	require.Empty(t, got.From.Code, "Serangoon is CC13 and NE12: ambiguous without the line")
 }
 
-func TestWithCodes(t *testing.T) {
+func TestRouter_PassesThrough(t *testing.T) {
 	d := load(t)
 	bus := coretest.Route{
 		Legs:  []coretest.Leg{{Mode: core.LegBus, Service: "975", From: "x", To: "y"}},
 		First: mustSGT(t), Every: 0,
 	}
-	r := transitdata.WithCodes(coretest.NewRouter(bus), d)
+	r := transitdata.Router(coretest.NewRouter(bus), d)
 	its, err := r.Plan(context.Background(), core.Query{DepartAt: mustSGT(t).Add(-1), Modes: core.Modes{Bus: true}})
 	require.NoError(t, err)
 	require.Len(t, its, 1, "itineraries pass through")

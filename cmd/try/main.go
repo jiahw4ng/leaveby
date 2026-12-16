@@ -104,7 +104,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	router := transitdata.WithCodes(gc, lta)
+	router := transitdata.Router(gc, lta)
 	fc, err := fares.Load()
 	if err != nil {
 		return err

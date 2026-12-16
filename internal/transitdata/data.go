@@ -36,6 +36,10 @@ type Data struct {
 	services map[string][]direction // by service number
 	stations map[string][]station   // by normalised name
 	byPrefix map[string][]station   // by line prefix, in code order
+	// malaysian holds LTA's bus stops in Malaysia, and crossBorder the
+	// services that call at them (see markMalaysia).
+	malaysian   map[string]bool
+	crossBorder map[string]bool
 }
 
 type busStop struct {
@@ -65,10 +69,12 @@ type station struct {
 // Load parses the embedded snapshot.
 func Load() (*Data, error) {
 	d := &Data{
-		stops:    map[string]busStop{},
-		services: map[string][]direction{},
-		stations: map[string][]station{},
-		byPrefix: map[string][]station{},
+		stops:       map[string]busStop{},
+		services:    map[string][]direction{},
+		stations:    map[string][]station{},
+		byPrefix:    map[string][]station{},
+		malaysian:   map[string]bool{},
+		crossBorder: map[string]bool{},
 	}
 	if err := d.loadStops(); err != nil {
 		return nil, err
@@ -76,6 +82,7 @@ func Load() (*Data, error) {
 	if err := d.loadRoutes(); err != nil {
 		return nil, err
 	}
+	d.markMalaysia()
 	if err := d.loadStations(); err != nil {
 		return nil, err
 	}

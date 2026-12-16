@@ -67,7 +67,7 @@ flowchart LR
     LTA --> LTAAPI
 ```
 
-Core depends only on interfaces. The google adapter implements Router; transitdata wraps it to add LTA stop and station codes to each itinerary. The lta adapter implements BusArrivals and TrainAlerts. The bot uses the onemap adapter for place search. main wires everything together.
+Core depends only on interfaces. The google adapter implements Router; transitdata wraps it (`transitdata.Router`) to add LTA stop and station codes to each itinerary and to drop itineraries that leave Singapore. The lta adapter implements BusArrivals and TrainAlerts. The bot uses the onemap adapter for place search. main wires everything together.
 
 ## Packages
 
@@ -240,10 +240,11 @@ Bus Arrival, the route key and the train disruption check all need LTA codes, wh
 | `bus_routes.csv` | DataMall API, BusRoutes (26,950 rows) | Each service's stops in order, per direction |
 | `stations.csv` | DataMall static data, Train Station Codes and Chinese Names (Geospatial copy, 27 Jan 2025), plus Circle Line stage 6 | Station codes, names and lines |
 
-- **Bus legs:** among the stops the service calls at in each direction, the boarding stop is the one whose description matches Google's stop name; failing that, the nearest within 250 m. The alighting stop is matched the same way and must come after the boarding stop. The stops in between are the stops passed. Matching by distance alone is wrong: Google's stop location can be 167 m from LTA's, and the stop across the road is often 27-75 m away.
+- **Bus legs:** among the stops the service calls at in each direction, the boarding stop is the one whose description matches Google's stop name; failing that, the nearest within 250 m. The alighting stop is matched the same way and must come after the boarding stop. Between stops that tie on name, the one Google's stop count points at wins over the nearer one: 160 calls at W'lands Checkpt 46101 on its way into Johor Bahru and at 46109, 53 m away, on its way back, and Google's location for 46101 is nearer 46109. The stops in between are the stops passed, and the leg's distance becomes LTA's (for fares). Matching by distance alone is wrong: Google's stop location can be 167 m from LTA's, and the stop across the road is often 27-75 m away.
 - **Train legs:** the station with Google's name, among the station code prefixes of the leg's line (EW also covers CG, CC also covers CE, PG covers PTC, PE and PW). On a CC leg a CC code is preferred, so Bayfront is `CC34`, not its old code `CE1`, which LTA's file still lists.
 - **Stations passed:** the codes numbered between boarding and alighting on the same prefix (NE12 to NE17 passes NE13-NE16), kept only when their number agrees with Google's stop count. Code order is not travel order on loops (the Circle Line runs CC34 Bayfront to CC4 Promenade; the LRT lines are loops), and a disagreeing list is dropped rather than reported wrong.
 - **No match:** the stop keeps an empty code; the route key uses its location, and the stop takes no part in Bus Arrival or the disruption check.
+- **Singapore only:** `transitdata.Router`, which wraps the Google router, drops every itinerary that leaves Singapore, since Google routes through Johor Bahru when that is quicker (Tuas Checkpoint to Woodlands Checkpoint by Causeway Link CW6 and J33, then 170X back). A bus ride must be on an LTA service and must not board, alight or pass an LTA stop in Malaysia. Those stops (Johor Bahru Checkpt, JB Sentral and Larkin, on 160, 170, 170X and 950) share latitudes with Senoko, so they are found by route order: the Johor Bahru checkpoint stops and the stops beyond them. 160 and 950 go across and come back, so a ride between two Singapore stops can still pass through Johor Bahru. A train ride must board and alight at LTA stations, which rules out the RTS Link to Bukit Chagar. Other modes (ferries, KTM) are dropped too.
 - **Refreshing:** `make lta-data` runs `cmd/ltasnapshot`, which fetches bus stops and routes from the DataMall API (needs `LTA_ACCOUNT_KEY`) and the station spreadsheet. It writes sorted CSVs, so the git diff shows only LTA's changes, and refuses data far smaller than expected. LTA's file lacks Circle Line stage 6 (CC30 Keppel to CC34 Bayfront), which the tool adds; it reports when LTA's file catches up. Run it when LTA announces route changes or a station opens.
 
 ### Safe departure
@@ -657,6 +658,7 @@ Routing moved from OneMap to Google Routes API (`computeRoutes`, `travelMode: TR
 | Circle Line stage 6 | Google routes through Keppel, Cantonment and Prince Edward Road (open 2026); LTA's station file does not list them | Added to the station table by `cmd/ltasnapshot` |
 | Station file | DataMall's PublicTransportRelated copy of Train Station Codes is from Jun 2023 (no TEL stage 4, Punggol Coast, Hume or Teck Lee); the Geospatial copy is from Jan 2025 | Snapshot the Geospatial copy |
 | Bus static files | DataMall's BusStops, BusRoutes and BusServices zips are samples (4 stops, 148 route rows, 7 services) | Snapshot buses from the API |
+| Cross-border routes | Google routes Singapore trips through Johor Bahru when quicker: Tuas Checkpoint to Woodlands Checkpoint by CW6 and J33 (Causeway Link), then 170X from JB Sentral. LTA's data lists the Johor stops of 160, 170, 170X and 950 | Drop itineraries that leave Singapore |
 | Bus distances | A bus step's `distanceMeters` runs longer than LTA's route distance: 975, 16.6 km against 16.4 km; 35, 10.6 km against 9.7 km | Charge bus fares on BusRoutes distances |
 
 ### Failure handling
