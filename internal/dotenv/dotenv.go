@@ -1,5 +1,6 @@
 // Package dotenv loads KEY=VALUE files (.env) into the environment, for the
-// commands run by hand (cmd/try, cmd/ltasnapshot).
+// commands run by hand (cmd/try, cmd/ltasnapshot, and cmd/leaveby when run
+// with make bot).
 package dotenv
 
 import (

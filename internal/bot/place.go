@@ -1,0 +1,202 @@
+package bot
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/jiahw4ng/leaveby/internal/core"
+)
+
+// maxCandidates is the most places UC07 offers as buttons (2b); more asks
+// the user for detail instead (2c).
+const maxCandidates = 5
+
+// startHome is /home, and /start for a user without a home (UC08).
+func (s *session) startHome(ctx context.Context) error {
+	s.conv = Conversation{Flow: flowHome}
+	return s.askPlace(ctx, placeHome)
+}
+
+// askPlace asks for a place as text or a location (UC07 1).
+func (s *session) askPlace(ctx context.Context, purpose string) error {
+	s.conv.Step = stepPlace
+	s.conv.Place = placeData{For: purpose}
+	switch purpose {
+	case placeHome:
+		return s.send(ctx, Message{Text: askHomeText(s.user.Home)})
+	case placeStart:
+		return s.send(ctx, Message{Text: textAskStart})
+	default: // placeDest
+		if s.conv.Plan.From != nil {
+			return s.send(ctx, Message{Text: askDestText(*s.conv.Plan.From, false)})
+		}
+		return s.prompt(ctx, Message{
+			Text:    askDestText(*s.user.Home, true),
+			Buttons: [][]Button{{{Text: "Start somewhere else", Data: cbStartElse}}},
+		})
+	}
+}
+
+// placeButton handles "Start somewhere else" on the destination prompt
+// (UC01 1b).
+func (s *session) placeButton(ctx context.Context, key string) (bool, error) {
+	if key != cbStartElse || s.conv.Place.For != placeDest {
+		return false, nil
+	}
+	s.dropPrompt(ctx)
+	return true, s.askPlace(ctx, placeStart)
+}
+
+// placeInput looks up text or a shared location (UC07 2).
+func (s *session) placeInput(ctx context.Context, text string, loc *core.LatLng) error {
+	if loc != nil {
+		return s.resolveLocation(ctx, *loc)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return s.send(ctx, Message{Text: textSendPlace})
+	}
+	matches, found, err := s.b.Places.Search(ctx, text)
+	if err != nil {
+		s.b.log().WarnContext(ctx, "place search", "user", s.user.TelegramID, "err", err)
+		return s.send(ctx, Message{Text: textSearchDown})
+	}
+	cands, exact := core.NarrowPlaces(text, matches)
+	// OneMap returns one page of matches. If there were more, the candidates
+	// are incomplete, so only an exact match can be trusted.
+	more := found > len(matches)
+	switch {
+	case len(cands) == 0:
+		return s.send(ctx, Message{Text: noMatchText(text)}) // 2a
+	case exact || len(cands) == 1 && !more:
+		return s.confirmPlace(ctx, cands[0]) // 3
+	case len(cands) > maxCandidates || more:
+		return s.send(ctx, Message{Text: tooManyText(text)}) // 2c
+	default:
+		return s.offerCandidates(ctx, cands) // 2b
+	}
+}
+
+// resolveLocation keeps the shared coordinates and names them with the
+// nearest address (UC07 2d).
+func (s *session) resolveLocation(ctx context.Context, ll core.LatLng) error {
+	p, ok, err := s.b.Places.Reverse(ctx, ll)
+	if err != nil {
+		s.b.log().WarnContext(ctx, "reverse geocode", "user", s.user.TelegramID, "err", err)
+	}
+	if err != nil || !ok {
+		p = core.Place{Name: "Shared location"}
+	}
+	p.LatLng = ll
+	return s.confirmPlace(ctx, p)
+}
+
+// confirmPlace shows one place and asks whether it is right (UC07 3). For a
+// user who has a home, it also asks whether to replace it (UC08 4).
+func (s *session) confirmPlace(ctx context.Context, p core.Place) error {
+	s.conv.Step = stepPlaceConfirm
+	s.conv.Place.Candidates = nil
+	s.conv.Place.Pending = &p
+	return s.prompt(ctx, Message{
+		Text:    confirmPlaceText(s.conv.Place.For, p, s.user.Home),
+		Buttons: yesNo(),
+	})
+}
+
+func (s *session) confirmButton(ctx context.Context, key string) (bool, error) {
+	p := s.conv.Place.Pending
+	if p == nil {
+		return false, nil
+	}
+	switch key {
+	case cbYes:
+		if err := s.answer(ctx, chosenPlaceText(*p)); err != nil {
+			return true, err
+		}
+		return true, s.placeResolved(ctx, *p)
+	case cbNo:
+		if err := s.answer(ctx, rejectedPlaceText(s.conv.Place.For, *p)); err != nil {
+			return true, err
+		}
+		return true, s.retryPlace(ctx)
+	default:
+		return false, nil
+	}
+}
+
+// offerCandidates shows 2 to 5 places as buttons (UC07 2b).
+func (s *session) offerCandidates(ctx context.Context, cands []core.Place) error {
+	s.conv.Step = stepPlacePick
+	s.conv.Place.Candidates = cands
+	s.conv.Place.Pending = nil
+	rows := make([][]Button, 0, len(cands)+1)
+	for i, c := range cands {
+		rows = append(rows, []Button{{Text: candidateLabel(i, c), Data: cbPick + ":" + strconv.Itoa(i)}})
+	}
+	rows = append(rows, []Button{{Text: "None of these", Data: cbPick + ":" + cbPickNone}})
+	return s.prompt(ctx, Message{Text: candidatesText(cands), Buttons: rows})
+}
+
+func (s *session) pickButton(ctx context.Context, key, value string) (bool, error) {
+	if key != cbPick {
+		return false, nil
+	}
+	if value == cbPickNone {
+		if err := s.answer(ctx, textNoneOfThese); err != nil {
+			return true, err
+		}
+		return true, s.retryPlace(ctx)
+	}
+	cands := s.conv.Place.Candidates
+	i, err := strconv.Atoi(value)
+	if err != nil || i < 0 || i >= len(cands) {
+		return false, nil
+	}
+	p := cands[i]
+	if err := s.answer(ctx, chosenPlaceText(p)); err != nil {
+		return true, err
+	}
+	if s.conv.Place.For == placeHome && s.user.Home != nil {
+		return true, s.confirmPlace(ctx, p) // UC08 4: replace the current home?
+	}
+	return true, s.placeResolved(ctx, p)
+}
+
+// retryPlace asks for a postal code or location instead (UC07 2b2a, 4a).
+func (s *session) retryPlace(ctx context.Context) error {
+	s.conv.Step = stepPlace
+	s.conv.Place.Candidates = nil
+	s.conv.Place.Pending = nil
+	return s.send(ctx, Message{Text: textTryPostal})
+}
+
+// placeResolved records the place and moves the flow on (UC07 5).
+func (s *session) placeResolved(ctx context.Context, p core.Place) error {
+	switch s.conv.Place.For {
+	case placeHome:
+		s.user.Home = &p
+		if err := s.saveUser(ctx); err != nil {
+			return err
+		}
+		planning := s.conv.Flow == flowPlan
+		if err := s.send(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
+			return err
+		}
+		if planning {
+			return s.askPlace(ctx, placeDest) // UC01 1a: resume from step 2
+		}
+		s.end()
+		return nil
+	case placeStart:
+		s.conv.Plan.From = &p
+		return s.askPlace(ctx, placeDest)
+	default: // placeDest
+		s.conv.Plan.To = &p
+		return s.askDay(ctx)
+	}
+}
+
+func yesNo() [][]Button {
+	return [][]Button{{{Text: "Yes", Data: cbYes}, {Text: "No", Data: cbNo}}}
+}

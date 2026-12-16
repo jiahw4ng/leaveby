@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	cloud.google.com/go/maps v1.46.0
 	github.com/extrame/xls v0.9.11
+	github.com/go-telegram/bot v1.32.0
 	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/hashicorp/go-retryablehttp v0.7.8
 	github.com/samber/lo v1.53.0
