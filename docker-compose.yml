@@ -1,6 +1,7 @@
 # Postgres for LeaveBy (make db). The app service comes with the Dockerfile.
 # DB_PASSWORD is read from .env; DATABASE_URL there points at this database:
-# postgres://leaveby:<DB_PASSWORD>@localhost:5432/leaveby?sslmode=disable
+# postgres://leaveby:<DB_PASSWORD>@localhost:5434/leaveby?sslmode=disable
+# Host port 5434 (DB_PORT to change it), since 5432 is often a local Postgres.
 services:
   db:
     image: postgres:17
@@ -9,7 +10,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: leaveby
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_PORT:-5434}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
