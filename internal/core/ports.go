@@ -50,7 +50,7 @@ type TrainDisruption struct {
 // TrainStatus is the current state of train services.
 type TrainStatus struct {
 	Disruptions []TrainDisruption // Status 2 only, one per affected line
-	Messages    []string     // free-text advisories, shown as notes only
+	Messages    []string          // free-text advisories, shown as notes only
 }
 
 // TrainAlerts reports train service status (LTA Train Service Alerts).

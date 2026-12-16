@@ -14,12 +14,14 @@ import (
 // time.
 type fetchResult struct {
 	departAt    time.Time
-	itineraries []Itinerary // only those passing filters 2-4
+	itineraries []Itinerary // passing filters 2-4
+	overWalk    []Itinerary // failing only on walking distance; see overWalkLimit
 	err         error
 }
 
-// fetch requests itineraries departing at departAt and keeps those passing
-// filters 2-4.
+// fetch requests itineraries departing at departAt and sorts them into those
+// passing filters 2-4 and those failing only on walking distance. The rest
+// are dropped.
 //
 // When chooseMode set a bus fallback (bus plus one of MRT and LRT), and the
 // transit request returned nothing on an allowed mode, bus is requested too.
@@ -33,8 +35,11 @@ func (pl Planner) fetch(ctx context.Context, t trip, departAt time.Time) fetchRe
 		more, _ := pl.Router.Plan(ctx, t.from, t.to, departAt, t.modes.fallback)
 		its = append(its, more...)
 	}
-	usable := lo.Filter(its, func(it Itinerary, _ int) bool { return PassesFilters(it, t.prefs) })
-	return fetchResult{departAt: departAt, itineraries: usable}
+	return fetchResult{
+		departAt:    departAt,
+		itineraries: lo.Filter(its, func(it Itinerary, _ int) bool { return PassesFilters(it, t.prefs) }),
+		overWalk:    lo.Filter(its, func(it Itinerary, _ int) bool { return overWalkLimit(it, t.prefs) }),
+	}
 }
 
 // fetchAll runs fetch for every time in parallel. Results keep the order of
@@ -64,6 +69,11 @@ func allFailed(results []fetchResult) error {
 // itinerariesOf flattens the usable itineraries of every result.
 func itinerariesOf(results []fetchResult) []Itinerary {
 	return lo.FlatMap(results, func(r fetchResult, _ int) []Itinerary { return r.itineraries })
+}
+
+// overWalkOf flattens the over-walk itineraries of every result.
+func overWalkOf(results []fetchResult) []Itinerary {
+	return lo.FlatMap(results, func(r fetchResult, _ int) []Itinerary { return r.overWalk })
 }
 
 func anyPassesModeFilter(its []Itinerary, p Prefs) bool {

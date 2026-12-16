@@ -27,12 +27,13 @@ const (
 // NarrowPlaces turns OneMap's raw, fuzzy search matches into the candidates
 // UC07 offers, best first.
 //
-// OneMap lists each station several times over: once per line, plus once per
-// exit. Left alone, "Punggol MRT" gives 8 matches with Punggol Coast first, and
+// OneMap lists each station several times over: once per MRT line, plus once per
+// station exit. Left alone, "Punggol MRT" gives 8 matches with Punggol Coast first, and
 // UC07 would ask for more detail on almost every station name. So:
 //
 //  1. Exits are dropped when their station is also a match.
 //  2. A station's per-line entries merge into one, named with all its codes.
+//     For example, "Serangoon MRT" becomes "SERANGOON MRT STATION (CC13 / NE12)".
 //  3. Matches within 20 m of an earlier one are dropped.
 //  4. Matches whose name equals the query, ignoring case, "STATION" and line
 //     codes, move to the front; otherwise OneMap's order stands.

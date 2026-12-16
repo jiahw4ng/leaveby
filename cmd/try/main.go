@@ -128,15 +128,20 @@ func run() error {
 	case core.PlanNoRoute:
 		fmt.Println("No public transport route arrives on time (7a).")
 		if res.HasEarliest {
-			fmt.Printf("Earliest arrival: leave %s, arrive %s (%s late). Consider ride-hailing.\n",
-				hhmm(res.Earliest.Start), hhmm(res.Earliest.End), res.Earliest.End.Sub(arriveBy).Round(time.Minute))
+			fmt.Printf("Earliest arrival: leave %s, arrive %s (%s late), walk %.0f m. Consider ride-hailing.\n",
+				hhmm(res.Earliest.Start), hhmm(res.Earliest.End), res.Earliest.End.Sub(arriveBy).Round(time.Minute), res.Earliest.WalkDistance)
 			fmt.Println("   ", describe(res.Earliest))
 		}
 		return nil
 	case core.PlanFiltersExclude:
 		fmt.Println("Your mode filters exclude every on-time route (7b). With all modes on:")
-		p = p.WithAllModes()
+	case core.PlanWalkExceeds:
+		fmt.Printf("Every on-time route walks more than your %d m limit. These walk up to %d m:\n", p.MaxWalkM, res.Prefs.MaxWalkM)
+		if !p.AllModesOn() && res.Prefs.AllModesOn() {
+			fmt.Println("(and need a mode you turned off)")
+		}
 	}
+	p = res.Prefs // safe departure and fallback search under the same rules as the offered routes
 
 	opts := core.RouteOptions(res.Search.Routes, nil)
 	fmt.Println("Route options:")
@@ -185,18 +190,22 @@ func run() error {
 // resolve turns "lat,lng" or search text into a place, taking the top match.
 func resolve(ctx context.Context, om *onemap.Client, s string) (core.Place, error) {
 	if lat, lng, ok := strings.Cut(s, ","); ok {
+		// s has the format lat,lng
 		la, err1 := strconv.ParseFloat(strings.TrimSpace(lat), 64)
 		lo, err2 := strconv.ParseFloat(strings.TrimSpace(lng), 64)
 		if err1 == nil && err2 == nil {
 			ll := core.LatLng{Lat: la, Lng: lo}
+			// reverse geocode the coordinates
 			p, found, err := om.Reverse(ctx, ll)
 			if err != nil || !found {
+				// if reverse geocoding fails, still return the coordinates as a place
 				return core.Place{Name: "Shared location", LatLng: ll}, nil
 			}
 			p.LatLng = ll // always route from the user's own pin
 			return p, nil
 		}
 	}
+	// else, s is search text
 	matches, found, err := om.Search(ctx, s)
 	if err != nil {
 		return core.Place{}, err

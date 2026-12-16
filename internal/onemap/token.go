@@ -1,7 +1,6 @@
 package onemap
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -96,9 +95,7 @@ func (c *Client) fetchToken(ctx context.Context) (Token, error) {
 	if err != nil {
 		return Token{}, err
 	}
-	status, raw, err := c.do(ctx, http.MethodPost, "/api/auth/post/getToken", bytes.NewReader(body), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/json")
-	})
+	status, raw, err := c.do(ctx, http.MethodPost, "/api/auth/post/getToken", body, http.Header{"Content-Type": {"application/json"}})
 	if err != nil {
 		return Token{}, fmt.Errorf("onemap: get token: %w", err)
 	}

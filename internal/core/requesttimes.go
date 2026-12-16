@@ -23,9 +23,17 @@ const (
 	requestCount = 4
 )
 
-// shortestDuration is D: the shortest duration among the probe's usable
-// itineraries, or defaultTripDuration if there are none.
-func shortestDuration(its []Itinerary) time.Duration {
+// tripDuration is D: the shortest duration among the probe's usable
+// itineraries.
+//
+// If none were usable but some failed only on walking distance, those still
+// show how long the trip takes, so the shortest of them is used. Assuming 60
+// minutes instead would put the request window far too late for long trips:
+// NUS to Aviation Park takes 2 hours, so the last on-time runs leave around
+// 10:55 for a 13:00 arrival, not 11:40-12:01. Only when the probe found
+// nothing at all, or failed, is D defaultTripDuration.
+func tripDuration(probe fetchResult) time.Duration {
+	its := lo.Ternary(len(probe.itineraries) > 0, probe.itineraries, probe.overWalk)
 	if len(its) == 0 {
 		return defaultTripDuration
 	}

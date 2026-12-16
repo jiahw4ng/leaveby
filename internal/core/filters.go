@@ -28,3 +28,14 @@ func PassesModeFilter(it Itinerary, p Prefs) bool {
 func withinWalkLimit(it Itinerary, p Prefs) bool {
 	return it.WalkDistance <= float64(p.MaxWalkM)
 }
+
+// overWalkLimit reports whether an itinerary fails only on walking: it rides
+// bus, MRT or LRT on modes the user has on, but walks further than their
+// maximum. Such routes are not offered by default, but when nothing else is
+// on time the user is told and may take one (see PlanWalkExceeds).
+//
+// Walk-only itineraries never qualify: a 6.9 km walk is not a public
+// transport route, however late it is.
+func overWalkLimit(it Itinerary, p Prefs) bool {
+	return len(it.TransitLegs()) > 0 && PassesModeFilter(it, p) && !withinWalkLimit(it, p)
+}

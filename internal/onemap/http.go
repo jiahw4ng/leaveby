@@ -10,16 +10,39 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/hashicorp/go-retryablehttp"
 	"github.com/samber/lo"
 )
 
-// The adapter rules from the design: a 5-second timeout per call, one retry
-// after a short backoff for timeouts and 5xx, never a retry for other 4xx,
-// and one retry with a new token after a 401.
+// The adapter rules from the design: a 5-second timeout per call, and one
+// retry after a short backoff for failures that may pass (network errors,
+// timeouts, 5xx). go-retryablehttp does the retrying; the one OneMap-specific
+// rule, a retry with a new token after a 401, is getAuthorised's.
 const (
 	callTimeout  = 5 * time.Second
 	retryBackoff = 300 * time.Millisecond
+	maxRetries   = 1
 )
+
+// newHTTPClient returns the retrying HTTP client every OneMap call goes
+// through.
+//
+// Its retry policy is the library's default: network errors, 429 and 5xx
+// (except 501), but never other 4xx. Two defaults are changed: the backoff is
+// a fixed 300 ms, because the library's would obey any Retry-After header
+// unbounded and could stall a search for minutes; and the logger is off,
+// because it would print every request.
+func newHTTPClient() *retryablehttp.Client {
+	c := retryablehttp.NewClient()
+	c.HTTPClient.Timeout = callTimeout // per attempt, not across retries
+	c.RetryMax = maxRetries
+	c.Backoff = func(_, _ time.Duration, _ int, _ *http.Response) time.Duration { return retryBackoff }
+	c.Logger = nil
+	// Return the last response instead of a "giving up" error, so a final 5xx
+	// still becomes an APIError with OneMap's message.
+	c.ErrorHandler = retryablehttp.PassthroughErrorHandler
+	return c
+}
 
 // APIError is an unsuccessful OneMap response. Message is OneMap's own
 // "error" or "message" text, e.g. "numItineraries must be between 1 and 3
@@ -33,25 +56,12 @@ func (e *APIError) Error() string { return fmt.Sprintf("onemap: HTTP %d: %s", e.
 
 // get calls a OneMap GET endpoint and returns the body of a 200 response.
 func (c *Client) get(ctx context.Context, kind, path string, q url.Values) ([]byte, error) {
-	body, err := c.getRetrying(ctx, path, q)
+	body, err := c.getAuthorised(ctx, path, q)
 	if err != nil {
 		return nil, err
 	}
 	c.record(kind, q, body)
 	return body, nil
-}
-
-// getRetrying makes the request, and once more after a backoff if it failed
-// in a way that may pass (timeout or 5xx).
-func (c *Client) getRetrying(ctx context.Context, path string, q url.Values) ([]byte, error) {
-	body, err := c.getAuthorised(ctx, path, q)
-	if !retryable(ctx, err) {
-		return body, err
-	}
-	if err := sleep(ctx, retryBackoff); err != nil {
-		return nil, err
-	}
-	return c.getAuthorised(ctx, path, q)
 }
 
 // getAuthorised makes the request with the current token, and once more with
@@ -72,12 +82,11 @@ func (c *Client) getAuthorised(ctx context.Context, path string, q url.Values) (
 	return c.getOnce(ctx, path, q, tok)
 }
 
-// getOnce makes one authorised GET. OneMap takes the bare token in the
-// Authorization header, with no "Bearer" prefix.
+// getOnce makes one authorised GET, retried by the HTTP client as needed.
+// OneMap takes the bare token in the Authorization header, with no "Bearer"
+// prefix.
 func (c *Client) getOnce(ctx context.Context, path string, q url.Values, tok string) ([]byte, error) {
-	status, body, err := c.do(ctx, http.MethodGet, path+"?"+q.Encode(), nil, func(r *http.Request) {
-		r.Header.Set("Authorization", tok)
-	})
+	status, body, err := c.do(ctx, http.MethodGet, path+"?"+q.Encode(), nil, http.Header{"Authorization": {tok}})
 	if err != nil {
 		return nil, fmt.Errorf("onemap: %s: %w", path, err)
 	}
@@ -87,15 +96,16 @@ func (c *Client) getOnce(ctx context.Context, path string, q url.Values, tok str
 	return body, nil
 }
 
-// do sends one request with the call timeout and reads the whole response.
-func (c *Client) do(ctx context.Context, method, pathAndQuery string, body io.Reader, prepare func(*http.Request)) (status int, raw []byte, err error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+pathAndQuery, body)
+// do sends one request through the retrying client and reads the whole
+// response. body may be nil; the client rewinds it for a retry.
+func (c *Client) do(ctx context.Context, method, pathAndQuery string, body []byte, header http.Header) (status int, raw []byte, err error) {
+	req, err := retryablehttp.NewRequestWithContext(ctx, method, c.BaseURL+pathAndQuery, body)
 	if err != nil {
 		return 0, nil, err
 	}
-	prepare(req)
+	for k, v := range header {
+		req.Header[k] = v
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -116,35 +126,7 @@ func errorMessage(status int, body []byte) string {
 	return lo.CoalesceOrEmpty(e.Error, e.Message, http.StatusText(status))
 }
 
-// retryable reports whether a failed request is worth one more try: a
-// timeout or a server error, while the caller still wants an answer.
-func retryable(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() != nil {
-		return false
-	}
-	var apiErr *APIError
-	if errors.As(err, &apiErr) {
-		return apiErr.Status >= 500
-	}
-	return isTimeout(err)
-}
-
 func isStatus(err error, status int) bool {
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && apiErr.Status == status
-}
-
-func isTimeout(err error) bool {
-	var t interface{ Timeout() bool }
-	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &t) && t.Timeout())
-}
-
-// sleep waits for d, or returns early with the context's error.
-func sleep(ctx context.Context, d time.Duration) error {
-	select {
-	case <-time.After(d):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }

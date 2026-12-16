@@ -17,6 +17,8 @@ linters:
   settings:
     misspell:
       locale: UK # the docs use British spelling
+      ignore-rules:
+        - unauthorized # HTTP's own spelling, in status texts and API responses
   exclusions:
     presets:
       - std-error-handling

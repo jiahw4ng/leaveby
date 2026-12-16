@@ -15,6 +15,10 @@ type SearchResult struct {
 	// 2-4, on time or not, in no particular order. Safe departure looks for
 	// earlier runs in it, and the no-route message (7a) its earliest arrival.
 	Pool []Itinerary
+	// OverWalk holds every distinct itinerary that rode only modes the user
+	// has on but walked further than their maximum. Plan offers its on-time
+	// runs, with a warning, when Routes is empty (PlanWalkExceeds).
+	OverWalk []Itinerary
 }
 
 // LatestDeparture finds the latest on-time run of each route from `from` to
@@ -45,7 +49,7 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 	t := newTrip(from, to, p)
 
 	probe := pl.fetch(ctx, t, notBefore(now, arriveBy.Add(-probeLead)))
-	times := requestTimes(now, arriveBy, shortestDuration(probe.itineraries), probe.departAt)
+	times := requestTimes(now, arriveBy, tripDuration(probe), probe.departAt)
 	batches := append([]fetchResult{probe}, pl.fetchAll(ctx, t, times)...)
 
 	if err := ctx.Err(); err != nil {
@@ -55,5 +59,10 @@ func (pl Planner) LatestDeparture(ctx context.Context, from, to LatLng, arriveBy
 		return SearchResult{}, err
 	}
 	pool := dedupe(itinerariesOf(batches))
-	return SearchResult{ArriveBy: arriveBy, Routes: latestPerRoute(pool, arriveBy), Pool: pool}, nil
+	return SearchResult{
+		ArriveBy: arriveBy,
+		Routes:   latestPerRoute(pool, arriveBy),
+		Pool:     pool,
+		OverWalk: dedupe(overWalkOf(batches)),
+	}, nil
 }

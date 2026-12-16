@@ -167,3 +167,121 @@ func TestFallback(t *testing.T) {
 		require.ErrorIs(t, err, core.ErrRoutingUnavailable)
 	})
 }
+
+// longTrip is shaped like NUS to Aviation Park: about 2 hours by bus, EW line
+// and bus, walking 1,466 m in all, so over the default 1,000 m limit. Buses
+// board every 15 min from 06:02, so the last run arriving by 13:00 boards
+// 10:47 and leaves home 10:40.
+func longTrip(t *testing.T) coretest.Route {
+	return coretest.Route{
+		Legs: []coretest.Leg{
+			{Mode: core.LegBus, Service: "95", From: "16009", To: "11361", Ride: 30 * time.Minute},
+			{Mode: core.LegSubway, Service: "EW", From: "EW21", To: "EW4", Ride: 50 * time.Minute},
+			{Mode: core.LegBus, Service: "35", From: "96041", To: "97231", Ride: 20 * time.Minute},
+		},
+		First: at(t, "06:02"), Every: 15 * time.Minute,
+		WalkTo: 7 * time.Minute, WalkFrom: 10 * time.Minute, Transfer: 5 * time.Minute,
+		Walk: 1466,
+	}
+}
+
+func TestPlan_WalkExceeds(t *testing.T) {
+	trip := longTrip(t)
+	r := coretest.NewRouter(trip)
+	pl := planner(r, at(t, "09:00"))
+
+	res, err := pl.Plan(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
+	require.NoError(t, err)
+	require.Equal(t, core.PlanWalkExceeds, res.Kind)
+	require.Equal(t, []string{trip.Key()}, keys(res.Search.Routes))
+	require.Equal(t, at(t, "10:40"), res.Search.Routes[0].Start)
+	require.Equal(t, 1466, res.Prefs.MaxWalkM, "limit raised to cover the offered route")
+	require.True(t, res.Prefs.AllModesOn())
+
+	// D comes from the over-walk probe result (2h07), not the 60-minute
+	// default, so the window starts at 13:00 - 2:07 - 0:20 = 10:33.
+	require.Contains(t, departAts(r.Calls()), at(t, "10:33"))
+	require.Len(t, r.Calls(), 5, "no second search when all modes are on")
+}
+
+func TestPlan_WalkExceeds_SafeDepartureUsesRelaxedPrefs(t *testing.T) {
+	trip := longTrip(t)
+	pl := planner(coretest.NewRouter(trip), at(t, "09:00"))
+	ctx := context.Background()
+
+	res, err := pl.Plan(ctx, home, dest, at(t, "13:00"), core.DefaultPrefs())
+	require.NoError(t, err)
+
+	// Buffer 15: arrive by 12:45, so board 10:32 and leave 10:25 (the 10:40
+	// run arrives 12:47). That run is not in the pool, so this searches
+	// again, which only works with the raised walk limit.
+	relaxed := res.Prefs
+	relaxed.BufferMin = 15
+	safe, ok, err := pl.SafeDeparture(ctx, res.Search, trip.Key(), home, dest, relaxed)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, at(t, "10:25"), safe.Start)
+
+	own := core.DefaultPrefs()
+	own.BufferMin = 15
+	_, ok, err = pl.SafeDeparture(ctx, res.Search, trip.Key(), home, dest, own)
+	require.NoError(t, err)
+	require.False(t, ok, "with the user's own limit the re-search finds nothing")
+}
+
+// A mode had to be turned on as well as the walk limit raised (step 4).
+func TestPlan_WalkExceeds_WithModeOff(t *testing.T) {
+	trip := longTrip(t) // uses bus
+	p := core.DefaultPrefs()
+	p.BusOn = false
+
+	res, err := planner(coretest.NewRouter(trip), at(t, "09:00")).Plan(context.Background(), home, dest, at(t, "13:00"), p)
+	require.NoError(t, err)
+	require.Equal(t, core.PlanWalkExceeds, res.Kind)
+	require.True(t, res.Prefs.BusOn, "bus turned on")
+	require.Equal(t, 1466, res.Prefs.MaxWalkM)
+}
+
+// Turning a mode on (7b) is tried before raising the walk limit.
+func TestPlan_ModesRelaxedBeforeWalk(t *testing.T) {
+	shortWalkBus := coretest.Route{
+		Legs:  []coretest.Leg{{Mode: core.LegBus, Service: "21", From: "A", To: "B", Ride: 20 * time.Minute}},
+		First: at(t, "06:00"), Every: 10 * time.Minute, WalkTo: 5 * time.Minute, Walk: 400,
+	}
+	longWalkRail := coretest.Route{
+		Legs:  []coretest.Leg{{Mode: core.LegSubway, Service: "NS", From: "NS1", To: "NS9", Ride: 20 * time.Minute}},
+		First: at(t, "06:00"), Every: 5 * time.Minute, WalkTo: 15 * time.Minute, Walk: 1400,
+	}
+	p := core.DefaultPrefs()
+	p.BusOn = false
+
+	res, err := planner(coretest.NewRouter(shortWalkBus, longWalkRail), at(t, "07:00")).
+		Plan(context.Background(), home, dest, at(t, "08:00"), p)
+	require.NoError(t, err)
+	require.Equal(t, core.PlanFiltersExclude, res.Kind)
+	require.Equal(t, []string{shortWalkBus.Key()}, keys(res.Search.Routes), "the over-walk rail route is not offered")
+	require.Equal(t, 1000, res.Prefs.MaxWalkM, "walk limit untouched")
+}
+
+// A long walk-only route is never offered as public transport.
+func TestPlan_WalkOnlyNeverOffered(t *testing.T) {
+	walk := coretest.Route{WalkTo: 83 * time.Minute, Walk: 6900}
+	res, err := planner(coretest.NewRouter(walk), on(t, 17, "01:00")).
+		Plan(context.Background(), home, dest, on(t, 17, "03:00"), core.DefaultPrefs())
+	require.NoError(t, err)
+	require.Equal(t, core.PlanNoRoute, res.Kind)
+	require.False(t, res.HasEarliest)
+}
+
+// 7a's earliest arrival counts over-walk routes: they are still the soonest
+// way there by public transport.
+func TestPlan_NoRoute_EarliestIncludesOverWalk(t *testing.T) {
+	trip := longTrip(t)
+	res, err := planner(coretest.NewRouter(trip), at(t, "12:00")).
+		Plan(context.Background(), home, dest, at(t, "13:00"), core.DefaultPrefs())
+	require.NoError(t, err)
+	require.Equal(t, core.PlanNoRoute, res.Kind)
+	require.True(t, res.HasEarliest)
+	require.Equal(t, 1466.0, res.Earliest.WalkDistance)
+	require.True(t, res.Earliest.End.After(at(t, "13:00")))
+}

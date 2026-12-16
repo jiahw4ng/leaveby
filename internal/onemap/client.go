@@ -9,10 +9,11 @@
 package onemap
 
 import (
-	"net/http"
 	"net/url"
 	"sync"
 	"time"
+
+	"github.com/hashicorp/go-retryablehttp"
 )
 
 // DefaultBaseURL is OneMap's API host.
@@ -22,8 +23,8 @@ const DefaultBaseURL = "https://www.onemap.gov.sg"
 // its routing requests in parallel, and they share one token.
 type Client struct {
 	BaseURL  string
-	HTTP     *http.Client
-	Email    string // OneMap account, used only to fetch tokens
+	HTTP     *retryablehttp.Client // see newHTTPClient
+	Email    string                // OneMap account, used only to fetch tokens
 	Password string
 	Tokens   TokenStore
 	Now      func() time.Time
@@ -43,7 +44,7 @@ func New(email, password string, tokens TokenStore) *Client {
 		tokens = &MemTokenStore{}
 	}
 	return &Client{
-		BaseURL: DefaultBaseURL, HTTP: http.DefaultClient,
+		BaseURL: DefaultBaseURL, HTTP: newHTTPClient(),
 		Email: email, Password: password, Tokens: tokens, Now: time.Now,
 	}
 }
