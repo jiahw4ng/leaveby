@@ -50,8 +50,8 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	opts := h.last()
 	requireContains(t, opts,
 		"Routes to <b>OASIS LRT STATION (PE6)</b>, arriving by <b>13:00</b> today",
-		"<b>1. Leave latest</b>\nLeave <b>12:17</b>, arrive 12:55\nBus 158 › NE line\nWalk 500 m · 1 transfer · $1.10",
-		"<b>2. Cheapest · Least walking · Fewest transfers</b>\nLeave <b>12:10</b>, arrive 12:55\nBus 146\nWalk 300 m · no transfers · $1.00",
+		"1️⃣ <b>Leave latest</b>\nLeave <b>12:17</b> → arrive 12:55\n🚌 158 › 🟣 NE\n🚶 500 m · 🔁 1 · 💳 $1.10",
+		"2️⃣ <b>Cheapest · Least walking · Fewest transfers</b>\nLeave <b>12:10</b> → arrive 12:55\n🚌 146\n🚶 300 m · 🔁 0 · 💳 $1.00",
 	)
 	require.Equal(t, []string{"1", "2"}, h.labels())
 
@@ -59,12 +59,12 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	require.Empty(t, h.sender.get(picker+1).buttons, "the options stay, without buttons")
 	// With the 10 min buffer, the 12:10 boarding arrives 12:45.
 	requireContains(t, h.last(),
-		"<b>Leave by 12:17</b> to reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
-		"Safe departure: <b>12:07</b>, arriving 12:45 (10 min buffer).",
-		"From home: <b>BARTLEY MRT STATION (CC12)</b>",
-		"12:20  Bus 158: 62071 › 62139",
-		"12:33  NE line: NE12 › NE17",
-		"12:55  Arrive",
+		"🕐 <b>Leave by 12:17</b>\nto reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
+		"🛟 Safe: leave <b>12:07</b>, arrive 12:45 (10 min buffer)",
+		"🏠 <b>BARTLEY MRT STATION (CC12)</b>",
+		"🚌 12:20  <b>Bus 158</b>\n      62071 → 62139",
+		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
+		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>\n\n🚶 500 m · 🔁 1 transfer · 💳 $1.10",
 	)
 	require.Equal(t, []string{"What if I miss it?"}, h.labels())
 
@@ -92,7 +92,7 @@ func TestPlan_StartSomewhereElse(t *testing.T) {
 	h.tap("13")
 	h.tap("13:00")
 	h.tap("1")
-	requireContains(t, h.last(), "From <b>TAMPINES MALL</b>")
+	requireContains(t, h.last(), "📍 <b>TAMPINES MALL</b>")
 	require.Equal(t, tampines[0].LatLng, h.router.Calls()[0].From)
 }
 
@@ -148,7 +148,7 @@ func TestPlan_NoRouteOnTime(t *testing.T) {
 	// The first 158 still catchable boards 10:30 and arrives 11:05.
 	requireContains(t, h.last(),
 		"No public transport gets you to <b>OASIS LRT STATION (PE6)</b> by <b>10:40</b> today",
-		"The earliest you can arrive is <b>11:05</b> (25 min late), leaving at 10:27:\nBus 158 › NE line",
+		"The earliest you can arrive is <b>11:05</b> (25 min late), leaving at 10:27:\n🚌 158 › 🟣 NE",
 		"Consider a taxi or ride-hailing.",
 	)
 	require.False(t, h.inFlow())
@@ -164,7 +164,7 @@ func TestPlan_FiltersExcludeEveryRoute(t *testing.T) {
 	h.planTo("oasis lrt", "13", "00")
 	requireContains(t, h.last(), "No route using only MRT and LRT arrives on time. Some do if I include every mode. Show them?")
 	h.tap("Yes")
-	requireContains(t, h.last(), "<b>1. Leave latest</b>", "Pick a route:")
+	requireContains(t, h.last(), "1️⃣ <b>Leave latest</b>", "Pick a route:")
 	h.tap("1")
 	requireContains(t, h.last(), "<b>Leave by 12:17</b>")
 }

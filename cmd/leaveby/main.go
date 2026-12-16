@@ -1,12 +1,13 @@
 // Command leaveby runs the LeaveBy Telegram bot (make bot).
 //
-// For now it keeps users and conversations in memory, so a restart forgets
-// everyone, and it sends no alerts: those need the Postgres store and the
-// river worker (docs/LeaveBy design.md).
+// Users, conversations and the OneMap token are kept in Postgres, migrated on
+// start-up. It sends no alerts yet: those need the river worker
+// (docs/LeaveBy design.md).
 //
 // Configuration comes from the environment, or from .env when run by hand:
-// TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, ONEMAP_EMAIL, ONEMAP_PASSWORD and
-// optionally LOG_LEVEL (debug, info, warn or error; info by default).
+// DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, ONEMAP_EMAIL,
+// ONEMAP_PASSWORD and optionally LOG_LEVEL (debug, info, warn or error; info
+// by default).
 package main
 
 import (
@@ -25,6 +26,7 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/fares"
 	"github.com/jiahw4ng/leaveby/internal/google"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
+	"github.com/jiahw4ng/leaveby/internal/store"
 	"github.com/jiahw4ng/leaveby/internal/telegram"
 	"github.com/jiahw4ng/leaveby/internal/transitdata"
 )
@@ -37,6 +39,7 @@ func main() {
 }
 
 type config struct {
+	databaseURL    string
 	telegramToken  string
 	googleAPIKey   string
 	oneMapEmail    string
@@ -49,6 +52,7 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	c := config{
+		databaseURL:    os.Getenv("DATABASE_URL"),
 		telegramToken:  os.Getenv("TELEGRAM_BOT_TOKEN"),
 		googleAPIKey:   os.Getenv("GOOGLE_MAPS_API_KEY"),
 		oneMapEmail:    os.Getenv("ONEMAP_EMAIL"),
@@ -60,6 +64,7 @@ func loadConfig() (config, error) {
 		{"GOOGLE_MAPS_API_KEY", c.googleAPIKey},
 		{"ONEMAP_EMAIL", c.oneMapEmail},
 		{"ONEMAP_PASSWORD", c.oneMapPassword},
+		{"DATABASE_URL", c.databaseURL},
 	} {
 		if v.value == "" {
 			missing = append(missing, fmt.Errorf("%s must be set", v.name))
@@ -85,6 +90,12 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	st, err := store.Open(ctx, cfg.databaseURL, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
 	lta, err := transitdata.Load()
 	if err != nil {
 		return err
@@ -104,9 +115,9 @@ func run() error {
 		return err
 	}
 	b := &bot.Bot{
-		Store:   bot.NewMemStore(),
+		Store:   st,
 		Sender:  tg,
-		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, nil),
+		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),
 		Planner: core.Planner{Router: transitdata.Router(gc, lta), Clock: clock.Real{}},
 		Fares:   fc,
 		Log:     log,
@@ -114,7 +125,7 @@ func run() error {
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)
 	}
-	log.Info("bot started; users are kept in memory only")
+	log.Info("bot started")
 	tg.Run(ctx, b.Handle)
 	log.Info("bot stopped")
 	return nil

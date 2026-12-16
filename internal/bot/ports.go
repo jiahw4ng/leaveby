@@ -8,8 +8,8 @@ import (
 
 // This file declares what the bot needs from the outside world. The
 // telegram package implements Sender, onemap implements Places, fares
-// implements Fares, and MemStore implements Store until the Postgres store
-// exists.
+// implements Fares, and internal/store implements Store on Postgres
+// (MemStore is the tests' Store).
 
 // Update is one incoming Telegram update, reduced to what the bot reads.
 // Exactly one of Command, Location, Button and Text is set; Text may be
