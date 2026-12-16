@@ -710,25 +710,7 @@ require.Equal(t, at("07:25"), got.Depart)
 
 ## Deployment and configuration
 
-The service builds to one static binary in a small Docker image. Docker Compose runs it with Postgres locally and on a small VPS.
-
-```yaml
-services:
-  db:
-    image: postgres:17
-    environment:
-      POSTGRES_USER: leaveby
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_DB: leaveby
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-  app:
-    build: .
-    depends_on: [db]
-    env_file: .env
-volumes:
-  pgdata:
-```
+The service builds to one static binary in a small Docker image (`Dockerfile`). Docker Compose runs it with Postgres locally and on a small VM (`docker-compose.yml`); `docs/deploy.md` has the steps for an Oracle Cloud Always Free machine. Only one copy may run per bot token, since two long-polling copies take each other's updates. CI (`.github/workflows/ci.yaml`) runs `make check` on every push and pull request.
 
 On start-up the app runs goose migrations, then river's migrations, then starts the bot loop and the river worker.
 

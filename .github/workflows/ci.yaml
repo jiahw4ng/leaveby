@@ -1,0 +1,47 @@
+# Runs what `make check` runs: generated code up to date, formatting, lint,
+# and the tests with the race detector. The store tests start a throwaway
+# Postgres with testcontainers, using the runner's Docker.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The Makefile pins the tool versions; read them from there so the
+      # two never drift apart.
+      - name: Read tool versions
+        id: versions
+        run: |
+          echo "golangci-lint=$(sed -n 's/^GOLANGCI_LINT_VERSION := //p' Makefile)" >> "$GITHUB_OUTPUT"
+          echo "sqlc=$(sed -n 's/^SQLC_VERSION := v//p' Makefile)" >> "$GITHUB_OUTPUT"
+
+      - uses: sqlc-dev/setup-sqlc@v5
+        with:
+          sqlc-version: ${{ steps.versions.outputs.sqlc }}
+
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: ${{ steps.versions.outputs.golangci-lint }}
+          install-only: true
+
+      - name: make check
+        run: make check
