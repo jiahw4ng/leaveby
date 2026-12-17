@@ -10,19 +10,21 @@ import (
 // state). A new command replaces it; finishing or cancelling a flow deletes
 // it.
 type Conversation struct {
-	Flow string `json:"flow"` // flowHome or flowPlan
+	Flow string `json:"flow"` // flowHome, flowPlan or flowPrefs
 	Step string `json:"step"`
 	// PromptID is the message whose buttons answer the current step, or 0.
 	// Taps on any other message's buttons are stale and ignored.
 	PromptID int       `json:"prompt_id,omitempty"`
 	Place    placeData `json:"place"`
 	Plan     planData  `json:"plan"`
+	Prefs    prefsData `json:"prefs"`
 }
 
 // Flows.
 const (
-	flowHome = "set_home"  // /start and /home (UC08)
-	flowPlan = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
+	flowHome  = "set_home"  // /start and /home (UC08)
+	flowPlan  = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
+	flowPrefs = "prefs"     // /prefs (UC05)
 )
 
 // Steps.
@@ -38,6 +40,8 @@ const (
 	stepRoute        = "route"         // chosen route shown, with the UC02 and Back buttons
 	stepReplaceTrip  = "replace_trip"  // a trip is already scheduled: replace it, Yes or No (UC02 1a)
 	stepAlertConfirm = "alert_confirm" // trip and alert time shown, Yes or No (UC02 2)
+	stepPrefs        = "prefs"         // preferences menu shown (UC05 2)
+	stepPrefsPick    = "prefs_pick"    // a picker for one setting shown (UC05 3)
 )
 
 // What a place being resolved is for.
@@ -109,4 +113,5 @@ const (
 	cbChangeTo   = "to"    // change the destination, from the route options
 	cbChangeTime = "when"  // change the arrival time, from the route options
 	cbAlert      = "alert" // set an alert for the chosen route (UC02)
+	cbPref       = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
 )

@@ -22,6 +22,7 @@ const (
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
 		"/plan – find the latest time to leave\n" +
 		"/home – change your home\n" +
+		"/prefs – change your route and alert settings\n" +
 		"/cancel – stop what you're doing"
 	textCancelled       = "Cancelled."
 	textNothingToCancel = "Nothing to cancel."
@@ -47,6 +48,10 @@ const (
 	textReplacingTrip   = "OK, replacing your trip."
 	textNoAlert         = "OK, no alert set."
 
+	textPrefsUnchanged = "OK, your preferences are unchanged."
+	textOneModeOn      = "At least one mode must stay on."
+	textAskFare        = "Which fare do you pay? I use it to show each route's fare."
+
 	// shareLocation is the hint for sharing a location, the most accurate
 	// way to give a place.
 	shareLocation = "share your location (📎 › Location)"
@@ -71,7 +76,7 @@ func placeBlock(p core.Place) string {
 
 func welcomeBackText(home core.Place) string {
 	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/home – change your home"
+		"/plan – find the latest time to leave\n/home – change your home\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -494,3 +499,24 @@ func minutesText(d time.Duration) string {
 // hhmm shows a time in SGT. Seconds are dropped, so a departure shows
 // before it is due, never after.
 func hhmm(t time.Time) string { return t.In(clock.SGT).Format("15:04") }
+
+// prefsLines lists the settings, one a line (UC05 2).
+func prefsLines(d prefsData) string {
+	p := d.Prefs
+	return "🚍 Modes: <b>" + modesText(p) + "</b>\n" +
+		"⏱ Buffer: <b>" + minText(p.BufferMin) + "</b> before your arrival time\n" +
+		"🔔 Alert: <b>" + minText(d.LeadMin) + "</b> before your latest departure\n" +
+		"🚶 Max walk: <b>" + metres(float64(p.MaxWalkM)) + "</b>\n" +
+		"🎫 Fare: <b>" + fareName(p.FareType) + "</b>"
+}
+
+func prefsMenuText(d prefsData) string {
+	return "⚙️ <b>Preferences</b>\n\n" + prefsLines(d) + "\n\nTap a setting to change it, then Save."
+}
+
+func prefsSavedText(d prefsData) string {
+	return "✅ Preferences saved.\n\n" + prefsLines(d)
+}
+
+// minText shows a number of minutes: "15 min".
+func minText(n int) string { return strconv.Itoa(n) + " min" }

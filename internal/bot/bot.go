@@ -26,6 +26,7 @@ import (
 var Commands = []struct{ Name, Description string }{
 	{"plan", "Find the latest time to leave"},
 	{"home", "Change your home"},
+	{"prefs", "Change your route and alert settings"},
 	{"cancel", "Stop what you are doing"},
 }
 
@@ -145,6 +146,8 @@ func (s *session) command(ctx context.Context, name string) error {
 		return s.startPlan(ctx)
 	case "home":
 		return s.startHome(ctx)
+	case "prefs":
+		return s.startPrefs(ctx)
 	case "cancel":
 		return s.send(ctx, Message{Text: lo.Ternary(inFlow, textCancelled, textNothingToCancel)})
 	default:
@@ -171,6 +174,7 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 		return textExpired, nil
 	}
 	key, value, _ := strings.Cut(tap.Data, ":")
+	var notice string
 	var handled bool
 	var err error
 	switch s.conv.Step {
@@ -192,12 +196,14 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 		handled, err = s.replaceTripButton(ctx, key)
 	case stepAlertConfirm:
 		handled, err = s.alertConfirmButton(ctx, key)
+	case stepPrefs, stepPrefsPick:
+		notice, handled, err = s.prefsButton(ctx, key, value)
 	}
 	if !handled && err == nil {
 		s.removeButtons(ctx, tap.MessageID)
 		return textExpired, nil
 	}
-	return "", err
+	return notice, err
 }
 
 // input handles text or a shared location.
