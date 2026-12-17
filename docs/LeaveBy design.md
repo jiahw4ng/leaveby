@@ -557,6 +557,8 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 
 Every handler checks that the trip belongs to the user who tapped it.
 
+A button tap never sends a new message: whatever the bot says in answer is edited into the tapped message, and what one tap says in several steps (the answer, a notice such as "Home set", the next prompt) is joined into it. Only typed text, a shared location or a command sends a new message, so the chat grows by one message per thing the user types.
+
 Only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
 
 ### Messages

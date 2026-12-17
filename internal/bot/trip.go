@@ -73,7 +73,9 @@ func (s *session) alertConfirmButton(ctx context.Context, key string) (bool, err
 		}
 		s.b.log().InfoContext(ctx, "trip scheduled", "user", s.user.TelegramID, "trip", id,
 			"latest_departure", t.Plan.LatestDeparture, "alert_at", t.AlertAt)
-		err = s.answer(ctx, alertSetText(t, s.now()))
+		p := s.conv.Plan
+		fromHome := s.user.Home != nil && t.From.LatLng == s.user.Home.LatLng
+		err = s.answer(ctx, alertSetText(t, p.Options[p.Chosen].Itinerary, fromHome, s.now()))
 		s.end()
 		return true, err
 	case cbNo:

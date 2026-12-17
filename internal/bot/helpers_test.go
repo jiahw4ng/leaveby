@@ -195,9 +195,10 @@ func requireContains(t *testing.T, s string, parts ...string) {
 
 // fakeSender records messages; message IDs start at 1.
 type fakeSender struct {
-	mu      sync.Mutex
-	msgs    []*sentMessage
-	touched int // ID of the message sent or edited last
+	mu        sync.Mutex
+	msgs      []*sentMessage
+	touched   int  // ID of the message sent or edited last
+	failEdits bool // Edit fails, as for a message too old to edit
 }
 
 type sentMessage struct {
@@ -219,6 +220,9 @@ func (f *fakeSender) Send(_ context.Context, chat int64, m bot.Message) (int, er
 func (f *fakeSender) Edit(_ context.Context, _ int64, id int, m bot.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failEdits {
+		return errors.New("message can't be edited")
+	}
 	if id < 1 || id > len(f.msgs) {
 		return errors.New("no such message")
 	}

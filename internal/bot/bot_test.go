@@ -93,3 +93,49 @@ func TestHandle_FailureResetsTheFlow(t *testing.T) {
 	h.setHome()
 	require.Equal(t, bartley, *h.user().Home)
 }
+
+func TestTaps_EditInsteadOfSending(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.command("plan")
+	h.text("oasis lrt")
+	sent := h.sender.count()
+
+	for _, label := range []string{"Yes", "Today", "13", "13:00", "1", "‹ Back", "1", "🔔 Set alert", "Yes"} {
+		h.tap(label)
+		require.Equal(t, sent, h.sender.count(), "tapping %q sent a message", label)
+	}
+	requireContains(t, h.last(), "🔔 Alert set.")
+	require.Empty(t, h.labels())
+}
+
+func TestTaps_PlaceCandidatesEditInPlace(t *testing.T) {
+	h := newHarness(t)
+	h.command("home")
+	h.text("tampines")
+	sent := h.sender.count()
+	h.tap("None of these")
+	require.Equal(t, sent, h.sender.count())
+	requireContains(t, h.last(), "None of these.", "Send another place name")
+
+	h.text("tampines") // typing sends
+	require.Equal(t, sent+1, h.sender.count())
+	h.tap("1. TAMPINES MALL")
+	require.Equal(t, sent+1, h.sender.count())
+	requireContains(t, h.last(), "TAMPINES MALL", "Home set to")
+	require.Equal(t, "TAMPINES MALL", h.user().Home.Name)
+}
+
+func TestTaps_FailedEditSendsInstead(t *testing.T) {
+	h := newHarness(t)
+	h.command("prefs")
+	sent := h.sender.count()
+	h.sender.failEdits = true
+	h.tap("⏱ Buffer")
+	require.Equal(t, sent+1, h.sender.count(), "the picker is sent when the menu cannot be edited")
+	requireContains(t, h.last(), "How early do you want to arrive?")
+
+	h.sender.failEdits = false
+	h.tap("20 min") // on the new message: it is the prompt now
+	requireContains(t, h.last(), "⏱ Buffer: <b>20 min</b>")
+}

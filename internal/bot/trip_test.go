@@ -38,7 +38,13 @@ func TestAlert_SavesTheTrip(t *testing.T) {
 	require.Equal(t, []string{"Yes", "No"}, h.labels())
 
 	h.tap("Yes")
-	requireContains(t, h.last(), "🔔 Alert set.", "I'll message you at <b>12:02</b>.")
+	requireContains(t, h.last(),
+		"🔔 Alert set.\n🕐 Leave by <b>12:17</b> to reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
+		"I'll message you at <b>12:02</b>.\n\n🏠 <b>BARTLEY MRT STATION (CC12)</b>\n",
+		"🚌 12:20  <b>Bus 158</b>\n      62071 → 62139",
+		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
+		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>",
+	)
 	require.Empty(t, h.labels())
 	require.False(t, h.inFlow())
 
@@ -103,9 +109,7 @@ func TestAlert_ReplacingAsksFirst(t *testing.T) {
 	h.chooseRoute("13", "30")
 	h.tap("🔔 Set alert")
 	h.tap("Yes")
-	texts := h.sender.texts()
-	requireContains(t, texts[len(texts)-2], "OK, replacing your trip.")
-	requireContains(t, h.last(), "Set an alert for this trip?", "by 13:30 today")
+	requireContains(t, h.last(), "OK, replacing your trip.", "Set an alert for this trip?", "by 13:30 today")
 	h.tap("Yes")
 	tr, _ = h.trip()
 	require.NotEqual(t, first.ID, tr.ID)

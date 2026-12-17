@@ -17,10 +17,10 @@ func TestPlan_WithoutHomeSetsHomeFirst(t *testing.T) {
 	requireContains(t, texts[1], "Where is home?")
 
 	h.text("bartley mrt")
+	sent := h.sender.count()
 	h.tap("Yes")
-	texts = h.sender.texts()
-	requireContains(t, texts[len(texts)-2], "Home set to")
-	requireContains(t, h.last(), "Where to?", "Starting from home: <b>BARTLEY MRT STATION (CC12)</b>")
+	require.Equal(t, sent, h.sender.count(), "the tap edits the confirmation, sending nothing")
+	requireContains(t, h.last(), "Home set to", "Where to?", "Starting from home: <b>BARTLEY MRT STATION (CC12)</b>")
 	require.Equal(t, []string{"Start somewhere else"}, h.labels())
 }
 
@@ -42,8 +42,7 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	h.tap("13")
 	require.Equal(t, []string{"13:00", "13:10", "13:20", "13:30", "13:40", "13:50", "‹ Back"}, h.labels())
 	h.tap("13:00")
-	require.Equal(t, picker+1, h.sender.count(), "the picker was edited in place, then one search message sent")
-	requireContains(t, h.sender.get(picker).text, "Arrive at <b>OASIS LRT STATION (PE6)</b> by <b>13:00</b> today")
+	require.Equal(t, picker, h.sender.count(), "the picker was edited in place, into the search and its answer")
 
 	// Bus 158 and the NE line board at 12:20 and arrive 12:55; bus 146
 	// boards 12:15 and arrives 12:55, with no transfer and less walking.
@@ -56,7 +55,7 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	require.Equal(t, []string{"1", "2", "📍 Change start", "🏁 Change destination", "🕐 Change arrival time"}, h.labels())
 
 	h.tap("1")
-	require.Equal(t, picker+1, h.sender.count(), "the options were edited into the route")
+	require.Equal(t, picker, h.sender.count(), "the options were edited into the route")
 	// With the 10 min buffer, the 12:10 boarding arrives 12:45.
 	requireContains(t, h.last(),
 		"🕐 <b>Leave by 12:17</b>\nto reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
@@ -169,8 +168,8 @@ func TestPlan_ChangeArrivalTime(t *testing.T) {
 	h.tap("‹ Back")
 
 	h.tap("🕐 Change arrival time")
-	require.Empty(t, h.sender.get(opts).buttons, "the old options stay, without buttons")
-	requireContains(t, h.last(), "When do you need to arrive at <b>OASIS LRT STATION (PE6)</b>?")
+	require.Equal(t, opts, h.sender.count(), "the options become the picker")
+	requireContains(t, h.sender.get(opts).text, "When do you need to arrive at <b>OASIS LRT STATION (PE6)</b>?")
 	h.router.Reset()
 	h.tap("Today")
 	h.tap("14")

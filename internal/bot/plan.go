@@ -37,8 +37,11 @@ func (s *session) search(ctx context.Context) error {
 	p := &s.conv.Plan
 	p.Result, p.Options, p.Chosen = nil, nil, 0
 	p.SafeDeparture, p.Safe, p.Fallback = nil, nil, nil
-	id, err := s.b.Sender.Send(ctx, s.chat, Message{Text: textSearching})
+	id, err := s.say(ctx, Message{Text: textSearching})
 	if err != nil {
+		return err
+	}
+	if err := s.flush(ctx); err != nil { // show it while the search runs
 		return err
 	}
 	res, err := s.b.Planner.Plan(ctx, s.from().LatLng, p.To.LatLng, p.ArriveBy, s.user.Prefs)

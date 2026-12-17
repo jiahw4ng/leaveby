@@ -76,6 +76,9 @@ func (b *Bot) handle(ctx context.Context, u Update, notice *string) (err error) 
 	if *notice, err = s.dispatch(ctx, u); err != nil {
 		return err
 	}
+	if err := s.flush(ctx); err != nil {
+		return err
+	}
 	return s.saveConversation(ctx)
 }
 
@@ -98,6 +101,18 @@ type session struct {
 	chat int64
 	user User
 	conv Conversation
+	tap  tapped
+}
+
+// tapped is the message whose button was tapped. A tap only edits: what the
+// bot says in answer goes into that message, not a new one, so only typed
+// input makes the chat longer. What is said is collected and written once,
+// by flush, at the end of the update or before a slow step.
+type tapped struct {
+	id    int      // 0 outside a tap
+	msg   *Message // what the message is to show; nil leaves it as it was
+	dirty bool     // msg is not written yet
+	strip bool     // msg is nil and the message's buttons are to go
 }
 
 // load reads the user and their conversation. Anyone who writes to the bot
@@ -173,6 +188,7 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 		s.removeButtons(ctx, tap.MessageID)
 		return textExpired, nil
 	}
+	s.tap.id = tap.MessageID
 	key, value, _ := strings.Cut(tap.Data, ":")
 	var notice string
 	var handled bool
@@ -234,15 +250,16 @@ func (s *session) saveUser(ctx context.Context) error { return s.b.Store.SaveUse
 
 func (s *session) now() time.Time { return s.b.Planner.Clock.Now() }
 
-// send sends a message without buttons.
+// send says m, which has no buttons: in a new message, or in the tapped
+// message during a tap.
 func (s *session) send(ctx context.Context, m Message) error {
-	_, err := s.b.Sender.Send(ctx, s.chat, m)
+	_, err := s.say(ctx, m)
 	return err
 }
 
-// prompt sends a message whose buttons answer the current step.
+// prompt says m, whose buttons answer the current step.
 func (s *session) prompt(ctx context.Context, m Message) error {
-	id, err := s.b.Sender.Send(ctx, s.chat, m)
+	id, err := s.say(ctx, m)
 	if err != nil {
 		return err
 	}
@@ -250,11 +267,32 @@ func (s *session) prompt(ctx context.Context, m Message) error {
 	return nil
 }
 
+// say sends m, or during a tap puts it in the tapped message and returns
+// that message's ID. Text already said in this tap (an answer, or a notice
+// such as "Home set") stays above m, unless it carried buttons.
+func (s *session) say(ctx context.Context, m Message) (int, error) {
+	t := &s.tap
+	if t.id == 0 {
+		return s.b.Sender.Send(ctx, s.chat, m)
+	}
+	if t.msg != nil && t.msg.Buttons == nil && t.msg.Text != "" {
+		m.Text = t.msg.Text + "\n\n" + m.Text
+	}
+	t.msg, t.dirty, t.strip = &m, true, false
+	if m.Buttons == nil && s.conv.PromptID == t.id {
+		s.conv.PromptID = 0
+	}
+	return t.id, nil
+}
+
 // replace edits message id into m, making it the current prompt if m has
 // buttons. If the edit fails, m is sent as a new message instead, so the
-// user is never left without an answer.
+// user is never left without an answer. The tapped message is written by
+// flush.
 func (s *session) replace(ctx context.Context, id int, m Message) error {
-	if err := s.b.Sender.Edit(ctx, s.chat, id, m); err != nil {
+	if t := &s.tap; t.id != 0 && id == t.id {
+		t.msg, t.dirty, t.strip = &m, true, false
+	} else if err := s.b.Sender.Edit(ctx, s.chat, id, m); err != nil {
 		s.b.log().WarnContext(ctx, "edit message", "user", s.user.TelegramID, "err", err)
 		if id, err = s.b.Sender.Send(ctx, s.chat, m); err != nil {
 			return err
@@ -263,6 +301,33 @@ func (s *session) replace(ctx context.Context, id int, m Message) error {
 	s.conv.PromptID = 0
 	if m.Buttons != nil {
 		s.conv.PromptID = id
+	}
+	return nil
+}
+
+// flush writes the tapped message, if anything changed it. Edits that fail
+// send it as a new message instead, as replace does.
+func (s *session) flush(ctx context.Context) error {
+	t := &s.tap
+	switch {
+	case t.dirty:
+		t.dirty = false
+		if err := s.b.Sender.Edit(ctx, s.chat, t.id, *t.msg); err != nil {
+			s.b.log().WarnContext(ctx, "edit message", "user", s.user.TelegramID, "err", err)
+			id, err := s.b.Sender.Send(ctx, s.chat, *t.msg)
+			if err != nil {
+				return err
+			}
+			if s.conv.PromptID == t.id {
+				s.conv.PromptID = id
+			}
+			t.id = id
+		}
+	case t.strip:
+		t.strip = false
+		if err := s.b.Sender.RemoveButtons(ctx, s.chat, t.id); err != nil {
+			s.b.log().DebugContext(ctx, "remove buttons", "user", s.user.TelegramID, "err", err)
+		}
 	}
 	return nil
 }
@@ -287,6 +352,15 @@ func (s *session) dropPrompt(ctx context.Context) {
 // otherwise ignored.
 func (s *session) removeButtons(ctx context.Context, id int) {
 	if id == 0 {
+		return
+	}
+	if t := &s.tap; id == t.id {
+		if t.msg != nil {
+			t.msg.Buttons = nil
+			t.dirty = true
+		} else {
+			t.strip = true
+		}
 		return
 	}
 	if err := s.b.Sender.RemoveButtons(ctx, s.chat, id); err != nil {

@@ -283,14 +283,23 @@ func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture
 	b.WriteString(safeText(safe, chosen.RouteKey, prefs.BufferMin))
 
 	isHome := home != nil && from.LatLng == home.LatLng
-	fmt.Fprintf(&b, "\n\n%s <b>%s</b>\n", lo.Ternary(isHome, "🏠", "📍"), placeName(from))
+	b.WriteString("\n\n" + legsText(it, from, *p.To, isHome))
+	b.WriteString("\n\n" + facts(it, chosen.Fare, chosen.HasFare))
+	b.WriteString("\n\n" + missedText(fb, it))
+	return b.String()
+}
+
+// legsText is the route step by step: the start, each leg, and the
+// destination.
+func legsText(it core.Itinerary, from, to core.Place, fromHome bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s <b>%s</b>\n", lo.Ternary(fromHome, "🏠", "📍"), placeName(from))
 	for _, l := range it.Legs {
 		if line := legLine(l); line != "" {
 			b.WriteString(line + "\n")
 		}
 	}
-	fmt.Fprintf(&b, "🏁 %s  <b>%s</b>\n\n%s", hhmm(it.End), placeName(*p.To), facts(it, chosen.Fare, chosen.HasFare))
-	b.WriteString("\n\n" + missedText(fb, it))
+	fmt.Fprintf(&b, "🏁 %s  <b>%s</b>", hhmm(it.End), placeName(to))
 	return b.String()
 }
 
@@ -447,13 +456,16 @@ func confirmAlertText(t Trip, leadMin int, now time.Time) string {
 	return out + fmt.Sprintf("🔔 Alert at <b>%s</b>, %d min before", hhmm(t.AlertAt), leadMin)
 }
 
-// alertSetText confirms the saved trip (UC02 4).
-func alertSetText(t Trip, now time.Time) string {
+// alertSetText confirms the saved trip (UC02 4), with the route's legs, so
+// they stay in the chat once the route message has become this one.
+func alertSetText(t Trip, it core.Itinerary, fromHome bool, now time.Time) string {
 	out := "🔔 Alert set.\n" + tripSummary(t, now) + "\n"
 	if !t.AlertAt.After(now) {
-		return out + "I'll alert you straight away."
+		out += "I'll alert you straight away."
+	} else {
+		out += "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 	}
-	return out + "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
+	return out + "\n\n" + legsText(it, t.From, t.To, fromHome)
 }
 
 // missedText is the route's UC04 section: the next option after the latest
