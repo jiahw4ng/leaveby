@@ -59,10 +59,10 @@ func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	// With the 10 min buffer, the 12:10 boarding arrives 12:45.
 	requireContains(t, h.last(),
 		"🕐 <b>Leave by 12:17</b>\nto reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
-		"🛟 Safe: leave <b>12:07</b>, arrive 12:45 (10 min buffer)",
+		"To be safe, leave <b>12:07</b>, arrive 12:45 (10 min buffer)",
 		"🏠 <b>BARTLEY MRT STATION (CC12)</b>",
-		"🚌 12:20  <b>Bus 158</b>\n      62071 → 62139",
-		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
+		"┃ 🚌 12:20  <b>Bus 158</b>\n┃       62071 → 62139",
+		"┃ 🟣 12:33  <b>North East Line</b>\n┃       NE12 → NE17",
 		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>\n\n🚶 500 m · 🔁 1 transfer · 💳 $1.10",
 		// Missing 12:17, the next 158 boards 12:30 and arrives 13:05.
 		"💳 $1.10\n\n⏭ <b>If you miss the 12:17</b>\nNext: leave <b>12:27</b> → arrive 13:05, <b>5 min late</b>\n🚌 158 › 🟣 NE",
@@ -88,7 +88,7 @@ func TestPlan_BackToOptions(t *testing.T) {
 	h.tap("‹ Back")
 	calls := len(h.router.Calls())
 	h.tap("1")
-	requireContains(t, h.last(), "<b>Leave by 12:17</b>", "🛟 Safe: leave <b>12:07</b>", "⏭ <b>If you miss the 12:17</b>")
+	requireContains(t, h.last(), "<b>Leave by 12:17</b>", "To be safe, leave <b>12:07</b>", "⏭ <b>If you miss the 12:17</b>")
 	require.Equal(t, opts, h.sender.count(), "one message throughout")
 	require.Len(t, h.router.Calls(), calls, "route 1's safe departure and fallback were kept, not searched again")
 
@@ -164,7 +164,7 @@ func TestPlan_ChangeArrivalTime(t *testing.T) {
 	h.planTo("oasis lrt", "13", "00")
 	opts := h.sender.count()
 	h.tap("1")
-	requireContains(t, h.last(), "🛟 Safe: leave <b>12:07</b>")
+	requireContains(t, h.last(), "To be safe, leave <b>12:07</b>")
 	h.tap("‹ Back")
 
 	h.tap("🕐 Change arrival time")
@@ -180,7 +180,7 @@ func TestPlan_ChangeArrivalTime(t *testing.T) {
 	h.tap("1")
 	// The 13:10 boarding arrives 13:45: route 1's safe departure for 13:00
 	// was dropped with the old search.
-	requireContains(t, h.last(), "🕐 <b>Leave by 13:17</b>", "🛟 Safe: leave <b>13:07</b>, arrive 13:45")
+	requireContains(t, h.last(), "🕐 <b>Leave by 13:17</b>", "To be safe, leave <b>13:07</b>, arrive 13:45")
 }
 
 func TestPlan_ChangedPlaceAfterArrivalPassed(t *testing.T) {

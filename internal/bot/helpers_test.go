@@ -70,7 +70,7 @@ func routes(t *testing.T) []coretest.Route {
 // harness runs a bot with fakes for one user.
 type harness struct {
 	t      *testing.T
-	bot    *bot.Bot
+	bot    *bot.TelegramBot
 	sender *fakeSender
 	store  *bot.MemStore
 	clock  *clock.Fake
@@ -97,7 +97,7 @@ func newHarness(t *testing.T) *harness {
 			reverse: map[core.LatLng]core.Place{},
 		},
 	}
-	h.bot = &bot.Bot{
+	h.bot = &bot.TelegramBot{
 		Store:   h.store,
 		Sender:  h.sender,
 		Places:  h.places,

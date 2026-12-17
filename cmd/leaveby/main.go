@@ -114,7 +114,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	b := &bot.Bot{
+	b := &bot.TelegramBot{
 		Store:   st,
 		Sender:  tg,
 		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),

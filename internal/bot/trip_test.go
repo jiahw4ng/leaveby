@@ -41,8 +41,8 @@ func TestAlert_SavesTheTrip(t *testing.T) {
 	requireContains(t, h.last(),
 		"🔔 Alert set.\n🕐 Leave by <b>12:17</b> to reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today",
 		"I'll message you at <b>12:02</b>.\n\n🏠 <b>BARTLEY MRT STATION (CC12)</b>\n",
-		"🚌 12:20  <b>Bus 158</b>\n      62071 → 62139",
-		"🟣 12:33  <b>North East Line</b>\n      NE12 → NE17",
+		"┃ 🚌 12:20  <b>Bus 158</b>\n┃       62071 → 62139",
+		"┃ 🟣 12:33  <b>North East Line</b>\n┃       NE12 → NE17",
 		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>",
 	)
 	require.Empty(t, h.labels())

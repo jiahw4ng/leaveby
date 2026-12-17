@@ -61,3 +61,32 @@ func TestRides(t *testing.T) {
 	assert.Equal(t, "🚶 Walk only", rides(core.Itinerary{Legs: legs[1:2]}))
 	assert.Equal(t, "1️⃣", keycap(1))
 }
+
+func TestLegsText_Timeline(t *testing.T) {
+	at := func(hh, mm int) time.Time { return time.Date(2026, 12, 17, hh, mm, 0, 0, clock.SGT) }
+	it := core.Itinerary{
+		End: at(12, 55),
+		Legs: []core.Leg{
+			{Mode: core.LegWalk, Start: at(12, 17), Distance: 250},
+			{
+				Mode: core.LegBus, Transit: true, RouteShortName: "158", Start: at(12, 20), StopCount: 5,
+				From: core.Stop{Code: "62071", Name: "Bartley Stn Exit A"}, To: core.Stop{Code: "62139", Name: "Serangoon Stn"},
+			},
+			{Mode: core.LegWalk, Start: at(12, 30)}, // a change within the station: left out
+			{
+				Mode: core.LegMRT, Transit: true, RouteShortName: "NE", Start: at(12, 33), StopCount: 5,
+				From: core.Stop{Code: "NE12", Name: "Serangoon"}, To: core.Stop{Code: "NE17", Name: "Punggol"},
+			},
+		},
+	}
+	from := core.Place{Name: "Home & Co"}
+	to := core.Place{Name: "Oasis"}
+	assert.Equal(t, "🏠 <b>Home &amp; Co</b>\n"+
+		"┃ 🚶 12:17  Walk 250 m\n"+
+		"┃ 🚌 12:20  <b>Bus 158</b> · 5 stops\n"+
+		"┃       Bartley Stn Exit A → Serangoon Stn\n"+
+		"┃ 🟣 12:33  <b>North East Line</b> · 5 stops\n"+
+		"┃       NE12 Serangoon → NE17 Punggol\n"+
+		"🏁 12:55  <b>Oasis</b>", legsText(it, from, to, true))
+	assert.Contains(t, legsText(it, from, to, false), "📍 <b>Home &amp; Co</b>\n")
+}

@@ -16,7 +16,7 @@ const (
 
 // RunCleanup deletes abandoned conversations at start-up and then every
 // cleanupEvery, until ctx is done.
-func (b *Bot) RunCleanup(ctx context.Context) {
+func (b *TelegramBot) RunCleanup(ctx context.Context) {
 	t := time.NewTicker(cleanupEvery)
 	defer t.Stop()
 	for {
@@ -31,7 +31,7 @@ func (b *Bot) RunCleanup(ctx context.Context) {
 
 // CleanUp deletes the conversations untouched for ConversationIdle. A
 // failure is logged, and the next run tries again.
-func (b *Bot) CleanUp(ctx context.Context) {
+func (b *TelegramBot) CleanUp(ctx context.Context) {
 	n, err := b.Store.DeleteIdleConversations(ctx, b.Planner.Clock.Now().Add(-ConversationIdle))
 	switch {
 	case ctx.Err() != nil:

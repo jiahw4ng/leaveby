@@ -30,9 +30,9 @@ var Commands = []struct{ Name, Description string }{
 	{"cancel", "Stop what you are doing"},
 }
 
-// Bot handles updates. Its fields are set once at start-up; it is safe for
+// TelegramBot handles updates. Its fields are set once at start-up; it is safe for
 // concurrent use, and serialises the updates of each user.
-type Bot struct {
+type TelegramBot struct {
 	Store   Store
 	Sender  Sender
 	Places  Places
@@ -48,7 +48,7 @@ type Bot struct {
 //
 // Errors are logged, and the user is told something went wrong and that
 // their flow has been reset, so a broken step cannot trap them.
-func (b *Bot) Handle(ctx context.Context, u Update) (notice string) {
+func (b *TelegramBot) Handle(ctx context.Context, u Update) (notice string) {
 	mu := b.lockFor(u.UserID)
 	mu.Lock()
 	defer mu.Unlock()
@@ -63,7 +63,7 @@ func (b *Bot) Handle(ctx context.Context, u Update) (notice string) {
 
 // handle runs one update. A panic is turned into an error, so one bad
 // update cannot stop the bot.
-func (b *Bot) handle(ctx context.Context, u Update, notice *string) (err error) {
+func (b *TelegramBot) handle(ctx context.Context, u Update, notice *string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
@@ -82,12 +82,12 @@ func (b *Bot) handle(ctx context.Context, u Update, notice *string) (err error) 
 	return s.saveConversation(ctx)
 }
 
-func (b *Bot) lockFor(userID int64) *sync.Mutex {
+func (b *TelegramBot) lockFor(userID int64) *sync.Mutex {
 	mu, _ := b.locks.LoadOrStore(userID, &sync.Mutex{})
 	return mu.(*sync.Mutex)
 }
 
-func (b *Bot) log() *slog.Logger {
+func (b *TelegramBot) log() *slog.Logger {
 	if b.Log != nil {
 		return b.Log
 	}
@@ -97,7 +97,7 @@ func (b *Bot) log() *slog.Logger {
 // session is one update being handled: the user, their conversation, and
 // the chat to answer in.
 type session struct {
-	b    *Bot
+	b    *TelegramBot
 	chat int64
 	user User
 	conv Conversation
@@ -117,7 +117,7 @@ type tapped struct {
 
 // load reads the user and their conversation. Anyone who writes to the bot
 // becomes a user, with the default preferences.
-func (b *Bot) load(ctx context.Context, u Update) (*session, error) {
+func (b *TelegramBot) load(ctx context.Context, u Update) (*session, error) {
 	user, ok, err := b.Store.User(ctx, u.UserID)
 	if err != nil {
 		return nil, err

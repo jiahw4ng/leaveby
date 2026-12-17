@@ -283,20 +283,30 @@ func routeText(p planData, from core.Place, home *core.Place, safe safeDeparture
 	b.WriteString(safeText(safe, chosen.RouteKey, prefs.BufferMin))
 
 	isHome := home != nil && from.LatLng == home.LatLng
-	b.WriteString("\n\n" + legsText(it, from, *p.To, isHome))
-	b.WriteString("\n\n" + facts(it, chosen.Fare, chosen.HasFare))
-	b.WriteString("\n\n" + missedText(fb, it))
+	b.WriteString("\n\n")
+	b.WriteString(legsText(it, from, *p.To, isHome))
+	b.WriteString("\n\n")
+	b.WriteString(facts(it, chosen.Fare, chosen.HasFare))
+	b.WriteString("\n\n")
+	b.WriteString(missedText(fb, it))
 	return b.String()
 }
 
-// legsText is the route step by step: the start, each leg, and the
-// destination.
+// legBar starts every line between the start and the destination, drawing
+// the route as a timeline. Telegram's font is proportional, so only a
+// character at the start of each line lines up.
+const legBar = "┃ "
+
+// legsText is the route step by step, as a timeline: the start, each leg on
+// the bar, and the destination.
 func legsText(it core.Itinerary, from, to core.Place, fromHome bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s <b>%s</b>\n", lo.Ternary(fromHome, "🏠", "📍"), placeName(from))
 	for _, l := range it.Legs {
 		if line := legLine(l); line != "" {
-			b.WriteString(line + "\n")
+			b.WriteString(legBar)
+			b.WriteString(strings.ReplaceAll(line, "\n", "\n"+legBar))
+			b.WriteString("\n")
 		}
 	}
 	fmt.Fprintf(&b, "🏁 %s  <b>%s</b>", hhmm(it.End), placeName(to))
@@ -308,11 +318,11 @@ func legsText(it core.Itinerary, from, to core.Place, fromHome bool) string {
 func safeText(safe safeDeparture, routeKey string, bufferMin int) string {
 	switch {
 	case safe.failed:
-		return "🛟 Safe departure: I couldn't check right now."
+		return "I couldn't check for a safe departure right now."
 	case !safe.ok:
-		return fmt.Sprintf("🛟 No run arrives with your %d min buffer to spare.", bufferMin)
+		return fmt.Sprintf("No run arrives with your %d min buffer to spare.", bufferMin)
 	}
-	out := fmt.Sprintf("🛟 Safe: leave <b>%s</b>, arrive %s (%d min buffer)", hhmm(safe.it.Start), hhmm(safe.it.End), bufferMin)
+	out := fmt.Sprintf("To be safe, leave <b>%s</b>, arrive %s (%d min buffer)", hhmm(safe.it.Start), hhmm(safe.it.End), bufferMin)
 	if core.RouteKey(safe.it) != routeKey {
 		out += "\nThat run takes another route: " + rides(safe.it)
 	}
