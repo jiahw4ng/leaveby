@@ -14,10 +14,11 @@ type Conversation struct {
 	Step string `json:"step"`
 	// PromptID is the message whose buttons answer the current step, or 0.
 	// Taps on any other message's buttons are stale and ignored.
-	PromptID int       `json:"prompt_id,omitempty"`
-	Place    placeData `json:"place"`
-	Plan     planData  `json:"plan"`
-	Prefs    prefsData `json:"prefs"`
+	PromptID int `json:"prompt_id,omitempty"`
+	// data collected so far
+	Place placeData `json:"place"`
+	Plan  planData  `json:"plan"`
+	Prefs prefsData `json:"prefs"`
 }
 
 // Flows.

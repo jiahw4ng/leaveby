@@ -28,6 +28,7 @@ import (
 	"github.com/jiahw4ng/leaveby/migrations"
 )
 
+// this is a compile-time check that Store implements the interfaces it should
 var (
 	_ bot.Store         = (*Store)(nil)
 	_ jobs.Store        = (*Store)(nil)

@@ -13,12 +13,13 @@ import (
 // (MemStore is the tests' Store).
 
 // Update is one incoming Telegram update, reduced to what the bot reads.
-// Exactly one of Command, Location, Button and Text is set; Text may be
+// Exactly ONE of Command, Location, Button and Text is set; Text may be
 // empty for messages the bot cannot read, such as stickers.
 type Update struct {
 	UserID int64 // Telegram user ID
 	ChatID int64 // the private chat with that user
 
+	// The following fields are mutually exclusive.
 	Command  string       // "plan" for /plan, lower case, without arguments
 	Location *core.LatLng // a shared Telegram location
 	Button   *ButtonTap
@@ -40,8 +41,11 @@ type Button struct {
 // Message is an outgoing message. Text is Telegram HTML: everything not
 // written by the bot itself must be escaped.
 type Message struct {
-	Text    string
-	Buttons [][]Button // rows of inline buttons; nil for none
+	Text string
+	// []Button is a horizontal row of buttons
+	// [][]Button is a vertical stack of rows
+	// nil for no buttons
+	Buttons [][]Button
 }
 
 // Sender sends and edits Telegram messages.

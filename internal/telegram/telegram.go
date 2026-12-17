@@ -30,8 +30,8 @@ type Client struct {
 	handler Handler // set by Run, before polling starts
 }
 
-// New connects to Telegram with the bot token from BotFather and checks it.
-func New(token string, log *slog.Logger) (*Client, error) {
+// NewClient connects to Telegram with the bot token from BotFather and checks it.
+func NewClient(token string, log *slog.Logger) (*Client, error) {
 	c := &Client{log: log}
 	api, err := tgbot.New(token,
 		tgbot.WithDefaultHandler(c.handle),
@@ -62,24 +62,29 @@ func (c *Client) Run(ctx context.Context, h Handler) {
 }
 
 func (c *Client) handle(ctx context.Context, _ *tgbot.Bot, upd *models.Update) {
-	u, callbackID, ok := Convert(upd)
+	// convert Telegram's large models.Update to bot.Update
+	u, callbackID, ok := TransformUpdate(upd)
 	if !ok {
 		return
 	}
+
+	// handle the update
+	// c.handler is b.Handle (see main.go 193)
 	notice := c.handler(ctx, u)
 	if callbackID == "" {
 		return
 	}
+
 	// Always answer a tap, or Telegram shows a spinner on the button.
 	if _, err := c.api.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{CallbackQueryID: callbackID, Text: notice}); err != nil {
 		c.log.Warn("answer callback", "user", u.UserID, "err", err)
 	}
 }
 
-// Convert reduces a Telegram update to a bot.Update. callbackID is set for
+// TransformUpdate reduces a Telegram update to a bot.Update. callbackID is set for
 // button taps, which must be answered. ok is false for updates the bot
 // ignores: anything outside a private chat, and edits.
-func Convert(upd *models.Update) (u bot.Update, callbackID string, ok bool) {
+func TransformUpdate(upd *models.Update) (u bot.Update, callbackID string, ok bool) {
 	switch {
 	case upd.Message != nil:
 		return convertMessage(upd.Message)
@@ -90,6 +95,7 @@ func Convert(upd *models.Update) (u bot.Update, callbackID string, ok bool) {
 	}
 }
 
+// convertMessage sorts each message into either a location, command, button press or text (anything else)
 func convertMessage(m *models.Message) (bot.Update, string, bool) {
 	if m.From == nil || m.Chat.Type != models.ChatTypePrivate {
 		return bot.Update{}, "", false
@@ -106,13 +112,14 @@ func convertMessage(m *models.Message) (bot.Update, string, bool) {
 	return u, "", true
 }
 
-// commandName reads "/plan@LeaveByBot tomorrow" as "plan".
+// commandName converts "/plan@LeaveByBot tomorrow" -> "plan".
 func commandName(text string) string {
 	word, _, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
 	word, _, _ = strings.Cut(word, "@")
 	return strings.ToLower(word)
 }
 
+// convertCallback does the same thing as convertMessage, but for button taps.
 func convertCallback(q *models.CallbackQuery) (bot.Update, string, bool) {
 	var chat *models.Chat
 	var msgID int

@@ -41,7 +41,8 @@ func main() {
 	}
 }
 
-type config struct {
+// telegramBotConfig needed by the telegram bot
+type telegramBotConfig struct {
 	databaseURL    string
 	telegramToken  string
 	googleAPIKey   string
@@ -51,43 +52,58 @@ type config struct {
 	logLevel       slog.Level
 }
 
-func loadConfig() (config, error) {
+type RequiredEnvVar string
+
+const (
+	EnvDatabaseURL    RequiredEnvVar = "DATABASE_URL"
+	EnvTelegramToken  RequiredEnvVar = "TELEGRAM_BOT_TOKEN"
+	EnvGoogleAPIKey   RequiredEnvVar = "GOOGLE_MAPS_API_KEY"
+	EnvLTAAccountKey  RequiredEnvVar = "LTA_ACCOUNT_KEY"
+	EnvOneMapEmail    RequiredEnvVar = "ONEMAP_EMAIL"
+	EnvOneMapPassword RequiredEnvVar = "ONEMAP_PASSWORD"
+)
+
+func loadConfig() (telegramBotConfig, error) {
 	if err := dotenv.Load(".env"); err != nil {
-		return config{}, err
+		return telegramBotConfig{}, err
 	}
-	c := config{
-		databaseURL:    os.Getenv("DATABASE_URL"),
-		telegramToken:  os.Getenv("TELEGRAM_BOT_TOKEN"),
-		googleAPIKey:   os.Getenv("GOOGLE_MAPS_API_KEY"),
-		ltaAccountKey:  os.Getenv("LTA_ACCOUNT_KEY"),
-		oneMapEmail:    os.Getenv("ONEMAP_EMAIL"),
-		oneMapPassword: os.Getenv("ONEMAP_PASSWORD"),
-	}
+
 	var missing []error
-	for _, v := range []struct{ name, value string }{
-		{"TELEGRAM_BOT_TOKEN", c.telegramToken},
-		{"GOOGLE_MAPS_API_KEY", c.googleAPIKey},
-		{"LTA_ACCOUNT_KEY", c.ltaAccountKey},
-		{"ONEMAP_EMAIL", c.oneMapEmail},
-		{"ONEMAP_PASSWORD", c.oneMapPassword},
-		{"DATABASE_URL", c.databaseURL},
-	} {
-		if v.value == "" {
-			missing = append(missing, fmt.Errorf("%s must be set", v.name))
+
+	required := func(name RequiredEnvVar) string {
+		value := os.Getenv(string(name))
+		if value == "" {
+			missing = append(missing, fmt.Errorf("%s must be set", name))
 		}
+		return value
 	}
+
+	c := telegramBotConfig{
+		databaseURL:    required(EnvDatabaseURL),
+		telegramToken:  required(EnvTelegramToken),
+		googleAPIKey:   required(EnvGoogleAPIKey),
+		ltaAccountKey:  required(EnvLTAAccountKey),
+		oneMapEmail:    required(EnvOneMapEmail),
+		oneMapPassword: required(EnvOneMapPassword),
+	}
+
 	if err := errors.Join(missing...); err != nil {
-		return config{}, err
+		return telegramBotConfig{}, err
 	}
+
+	// LOG_LEVEL is optional, defaults to info. It is checked last so that the
+	// required env vars are reported first.
 	if lvl := os.Getenv("LOG_LEVEL"); lvl != "" {
 		if err := c.logLevel.UnmarshalText([]byte(lvl)); err != nil {
-			return config{}, fmt.Errorf("LOG_LEVEL: %w", err)
+			return telegramBotConfig{}, fmt.Errorf("LOG_LEVEL: %w", err)
 		}
 	}
 	return c, nil
 }
 
+// run runs the bot and the river worker
 func run() error {
+	// load config and set up logging
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
@@ -96,34 +112,50 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// open the postgres store
 	st, err := store.Open(ctx, cfg.databaseURL, log)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 
+	// get transit data
 	codes, err := transitdata.Load()
 	if err != nil {
 		return err
 	}
+
+	// get fares data
 	fc, err := fares.Load()
 	if err != nil {
 		return err
 	}
+
+	// set up the Google Maps client
 	gc, err := google.New(ctx, cfg.googleAPIKey)
 	if err != nil {
 		return err
 	}
 	defer gc.Close()
 
-	tg, err := telegram.New(cfg.telegramToken, log)
+	// set up the Telegram client
+	tg, err := telegram.NewClient(cfg.telegramToken, log)
 	if err != nil {
 		return err
 	}
+
+	// planning algos
 	planner := core.Planner{Router: transitdata.Router(gc, codes), Clock: clock.Real{}}
+
+	// set up the LTA client
 	live := lta.New(cfg.ltaAccountKey)
+
+	// set up the bot
 	b := &bot.TelegramBot{
-		Store:   st,
+		Store: st,
+		// tg is passed in as the Sender.
+		// The bot doesn't know it's talking to Telegram;
+		// it only knows "something that can Send, Edit or RemoveButtons"
 		Sender:  tg,
 		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),
 		Planner: planner,
@@ -133,6 +165,8 @@ func run() error {
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)
 	}
+
+	// set up the river worker that sends trip alerts
 	worker, err := jobs.NewClient(st.Pool(), &jobs.Worker{
 		Store:     st,
 		Sender:    tg,
@@ -146,13 +180,19 @@ func run() error {
 	if err := worker.Start(ctx); err != nil {
 		return fmt.Errorf("start job worker: %w", err)
 	}
+
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
 		b.RunCleanup(ctx)
 	}()
+
 	log.Info("bot started")
+
+	// blocks
 	tg.Run(ctx, b.Handle)
+
+	// wait for cleanup to finish, then stop the worker
 	<-cleanupDone // before the store closes
 	stopWorker(worker, log)
 	log.Info("bot stopped")

@@ -69,16 +69,25 @@ func (b *TelegramBot) handle(ctx context.Context, u Update, notice *string) (err
 			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
 		}
 	}()
-	s, err := b.load(ctx, u)
+
+	// fetch user from store, create with default prefs on first contact
+	// get their conversation too
+	s, err := b.loadUserSession(ctx, u)
 	if err != nil {
 		return err
 	}
+
+	// run update
 	if *notice, err = s.dispatch(ctx, u); err != nil {
 		return err
 	}
+
+	// write a pending edit to a tapped message
 	if err := s.flush(ctx); err != nil {
 		return err
 	}
+
+	// store the convo in postgres, or delete if flow ended
 	return s.saveConversation(ctx)
 }
 
@@ -115,9 +124,9 @@ type tapped struct {
 	strip bool     // msg is nil and the message's buttons are to go
 }
 
-// load reads the user and their conversation. Anyone who writes to the bot
+// loadUserSession reads the user and their conversation. Anyone who writes to the bot
 // becomes a user, with the default preferences.
-func (b *TelegramBot) load(ctx context.Context, u Update) (*session, error) {
+func (b *TelegramBot) loadUserSession(ctx context.Context, u Update) (*session, error) {
 	user, ok, err := b.Store.User(ctx, u.UserID)
 	if err != nil {
 		return nil, err
@@ -138,13 +147,19 @@ func (b *TelegramBot) load(ctx context.Context, u Update) (*session, error) {
 	return &session{b: b, chat: u.ChatID, user: user, conv: conv}, nil
 }
 
+// dispatch sends each kind of update to its handler
 func (s *session) dispatch(ctx context.Context, u Update) (string, error) {
 	switch {
 	case u.Command != "":
+		// clear the current conversation, start a new flow
 		return "", s.command(ctx, u.Command)
 	case u.Button != nil:
+		// check that the tap is on the current prompt, then handle it
+		// a tap on an old msg gets its buttons removed with an "expired" notice
 		return s.button(ctx, *u.Button)
 	default:
+		// text or a shared location is only handled if the user is in a flow
+		// otherwise they are told to use the buttons
 		return "", s.input(ctx, u.Text, u.Location)
 	}
 }
