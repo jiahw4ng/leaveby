@@ -45,7 +45,7 @@ build: ## Build all packages
 
 check: gen-check fmt-check lint test-race ## Everything CI would run (store tests need Docker)
 
-bot: ## Run the Telegram bot (needs DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, ONEMAP_EMAIL, ONEMAP_PASSWORD; see make db)
+bot: ## Run the Telegram bot (needs DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, LTA_ACCOUNT_KEY, ONEMAP_EMAIL, ONEMAP_PASSWORD; see make db)
 	go run ./cmd/leaveby
 
 # Example: make try FROM="Bartley MRT" TO="Oasis LRT" ARRIVE=13:00 ARGS=-tomorrow

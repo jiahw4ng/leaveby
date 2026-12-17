@@ -45,3 +45,37 @@ func stopKey(s Stop) string {
 	}
 	return fmt.Sprintf("%.4f,%.4f", s.LatLng.Lat, s.LatLng.Lng)
 }
+
+// KeyLeg is one transit leg read back from a route key.
+type KeyLeg struct {
+	Mode string // LegBus, LegMRT or LegLRT
+	Line string // the bus service or rail line, e.g. "158", "NE"
+	// From and To are the LTA codes of the boarding and alighting stops,
+	// empty for a stop the key holds as a location.
+	From, To string
+}
+
+// ParseRouteKey reads the transit legs back from a route key (RouteKey). A
+// walk-only key has none; malformed parts are skipped.
+func ParseRouteKey(key string) []KeyLeg {
+	if key == WalkOnlyKey || key == "" {
+		return nil
+	}
+	return lo.FilterMap(strings.Split(key, "|"), func(part string, _ int) (KeyLeg, bool) {
+		fields := strings.SplitN(part, ":", 3)
+		if len(fields) != 3 || fields[1] == "" {
+			return KeyLeg{}, false
+		}
+		from, to, ok := strings.Cut(fields[2], ">")
+		return KeyLeg{Mode: fields[0], Line: fields[1], From: keyCode(from), To: keyCode(to)}, ok
+	})
+}
+
+// keyCode is a stop of a route key as an LTA code, or empty if the key holds
+// its location ("1.3428,103.8797").
+func keyCode(s string) string {
+	if strings.Contains(s, ",") {
+		return ""
+	}
+	return s
+}

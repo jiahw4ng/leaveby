@@ -452,7 +452,7 @@ Notes:
 
 ## Rechecks and alerts
 
-> **Built so far:** the minimal job (`internal/jobs`). It sends the alert at the alert time, waiting at most 5 minutes between runs so a lead time changed in `/prefs` applies, and expires the trip at its latest departure. It does no live rechecks, and sends no leave-now message or fallback yet. The job is inserted in the same transaction as its trip (`store.ScheduleTrip`).
+> **Built so far** (`internal/jobs`, `internal/lta`, `core.Rechecker`): everything in this section except the trip buttons (I'm on my way, Cancel trip, Missed it), which the bot does not offer yet. Two choices made while building it: the alert gives times only, no "in 5 min", since it is edited in place and a relative time would go stale between edits; and a new route found when the alert is due is sent as the alert, rather than as a second message.
 
 Each scheduled trip has exactly one pending river job, `RecheckTrip{TripID}`. Each run rechecks the trip, sends any messages that are due, and schedules the next run. This one job type covers rechecks, the alert, the leave-now message and the fallback.
 

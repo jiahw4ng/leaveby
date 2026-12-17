@@ -5,8 +5,8 @@
 // Postgres, migrated on start-up.
 //
 // Configuration comes from the environment, or from .env when run by hand:
-// DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, ONEMAP_EMAIL,
-// ONEMAP_PASSWORD and optionally LOG_LEVEL (debug, info, warn or error; info
+// DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, LTA_ACCOUNT_KEY,
+// ONEMAP_EMAIL, ONEMAP_PASSWORD and optionally LOG_LEVEL (debug, info, warn or error; info
 // by default).
 package main
 
@@ -27,6 +27,7 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/fares"
 	"github.com/jiahw4ng/leaveby/internal/google"
 	"github.com/jiahw4ng/leaveby/internal/jobs"
+	"github.com/jiahw4ng/leaveby/internal/lta"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 	"github.com/jiahw4ng/leaveby/internal/store"
 	"github.com/jiahw4ng/leaveby/internal/telegram"
@@ -44,6 +45,7 @@ type config struct {
 	databaseURL    string
 	telegramToken  string
 	googleAPIKey   string
+	ltaAccountKey  string
 	oneMapEmail    string
 	oneMapPassword string
 	logLevel       slog.Level
@@ -57,6 +59,7 @@ func loadConfig() (config, error) {
 		databaseURL:    os.Getenv("DATABASE_URL"),
 		telegramToken:  os.Getenv("TELEGRAM_BOT_TOKEN"),
 		googleAPIKey:   os.Getenv("GOOGLE_MAPS_API_KEY"),
+		ltaAccountKey:  os.Getenv("LTA_ACCOUNT_KEY"),
 		oneMapEmail:    os.Getenv("ONEMAP_EMAIL"),
 		oneMapPassword: os.Getenv("ONEMAP_PASSWORD"),
 	}
@@ -64,6 +67,7 @@ func loadConfig() (config, error) {
 	for _, v := range []struct{ name, value string }{
 		{"TELEGRAM_BOT_TOKEN", c.telegramToken},
 		{"GOOGLE_MAPS_API_KEY", c.googleAPIKey},
+		{"LTA_ACCOUNT_KEY", c.ltaAccountKey},
 		{"ONEMAP_EMAIL", c.oneMapEmail},
 		{"ONEMAP_PASSWORD", c.oneMapPassword},
 		{"DATABASE_URL", c.databaseURL},
@@ -98,7 +102,7 @@ func run() error {
 	}
 	defer st.Close()
 
-	lta, err := transitdata.Load()
+	codes, err := transitdata.Load()
 	if err != nil {
 		return err
 	}
@@ -116,18 +120,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	planner := core.Planner{Router: transitdata.Router(gc, codes), Clock: clock.Real{}}
+	live := lta.New(cfg.ltaAccountKey)
 	b := &bot.TelegramBot{
 		Store:   st,
 		Sender:  tg,
 		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),
-		Planner: core.Planner{Router: transitdata.Router(gc, lta), Clock: clock.Real{}},
+		Planner: planner,
 		Fares:   fc,
 		Log:     log,
 	}
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)
 	}
-	worker, err := jobs.NewClient(st.Pool(), &jobs.Worker{Store: st, Sender: tg, Clock: clock.Real{}, Log: log}, log)
+	worker, err := jobs.NewClient(st.Pool(), &jobs.Worker{
+		Store:     st,
+		Sender:    tg,
+		Rechecker: core.Rechecker{Planner: planner, Buses: live, Trains: live},
+		Clock:     clock.Real{},
+		Log:       log,
+	}, log)
 	if err != nil {
 		return err
 	}

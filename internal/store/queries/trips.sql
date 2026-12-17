@@ -29,12 +29,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id;
 
 -- GetTripForRecheck loads a trip by ID for the RecheckTrip job, whatever its
--- status, with what the job needs of its user: where to send the alert and
--- the lead time it is due by.
+-- status, with what the job needs of its user: where to send messages, the
+-- lead time the alert is due by, and the preferences a re-route plans with.
 -- name: GetTripForRecheck :one
 SELECT t.id, t.status, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at, t.alert_sent_at,
+       t.alert_message_id, t.leave_now_sent_at, t.fallback_sent_at,
        u.telegram_user_id, u.telegram_chat_id, u.lead_minutes,
+       u.bus_on, u.mrt_on, u.lrt_on, u.fare_type, u.buffer_minutes, u.max_walk_m,
+       COALESCE(t.origin_place_id = u.home_place_id, false)::boolean AS from_home,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -52,3 +55,20 @@ UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1;
 -- already ended keeps its status.
 -- name: ExpireTrip :exec
 UPDATE trips SET status = 'expired' WHERE id = $1 AND status = 'scheduled';
+
+-- UpdateTripPlan saves what a recheck found: moved times, or a new route.
+-- name: UpdateTripPlan :exec
+UPDATE trips
+SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at = $5,
+    board_deadline = $6, rail_stations = $7, alert_at = $8
+WHERE id = $1;
+
+-- name: MarkLeaveNowSent :exec
+UPDATE trips SET leave_now_sent_at = $2 WHERE id = $1;
+
+-- name: MarkFallbackSent :exec
+UPDATE trips SET fallback_sent_at = $2 WHERE id = $1;
+
+-- name: InsertTripCheck :exec
+INSERT INTO trip_checks (trip_id, checked_at, kind, live, outcome, latest_departure)
+VALUES ($1, $2, $3, $4, $5, $6);

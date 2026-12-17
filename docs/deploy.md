@@ -41,6 +41,7 @@ Create `~/leaveby/.env` on the machine, with `chmod 600 .env`:
 DB_PASSWORD=<a new, long password>
 TELEGRAM_BOT_TOKEN=<the production bot's token>
 GOOGLE_MAPS_API_KEY=<key>
+LTA_ACCOUNT_KEY=<key>
 ONEMAP_EMAIL=<email>
 ONEMAP_PASSWORD=<password>
 LOG_LEVEL=info

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/samber/lo"
 
 	"github.com/jiahw4ng/leaveby/internal/bot"
 	"github.com/jiahw4ng/leaveby/internal/clock"
@@ -127,12 +128,75 @@ func (s *Store) TripForRecheck(ctx context.Context, tripID int64) (jobs.Trip, bo
 			},
 			AlertAt: sgt(r.AlertAt),
 		},
-		Status:      r.Status,
-		TelegramID:  r.TelegramUserID,
-		ChatID:      r.TelegramChatID,
-		LeadMin:     int(r.LeadMinutes),
-		AlertSentAt: sgtPtr(r.AlertSentAt),
+		Status:     r.Status,
+		TelegramID: r.TelegramUserID,
+		ChatID:     r.TelegramChatID,
+		FromHome:   r.FromHome,
+		LeadMin:    int(r.LeadMinutes),
+		Prefs: core.Prefs{
+			BusOn: r.BusOn, MRTOn: r.MrtOn, LRTOn: r.LrtOn,
+			MaxWalkM: int(r.MaxWalkM), BufferMin: int(r.BufferMinutes), FareType: r.FareType,
+		},
+		AlertSentAt:    sgtPtr(r.AlertSentAt),
+		AlertMessageID: int(lo.FromPtr(r.AlertMessageID)),
+		LeaveNowSentAt: sgtPtr(r.LeaveNowSentAt),
+		FallbackSentAt: sgtPtr(r.FallbackSentAt),
 	}, true, nil
+}
+
+// UpdateTripPlan saves what a recheck found: the trip's moved times or new
+// route, and the alert time that follows from them.
+func (s *Store) UpdateTripPlan(ctx context.Context, tripID int64, p core.TripPlan, alertAt time.Time) error {
+	stations := p.RailStations
+	if stations == nil {
+		stations = []string{} // the column is NOT NULL
+	}
+	err := s.q.UpdateTripPlan(ctx, storedb.UpdateTripPlanParams{
+		ID:              tripID,
+		RouteKey:        p.RouteKey,
+		LatestDeparture: p.LatestDeparture,
+		SafeDeparture:   timePtr(p.SafeDeparture),
+		FirstBoardAt:    p.FirstBoardAt,
+		BoardDeadline:   timePtr(p.BoardDeadline),
+		RailStations:    stations,
+		AlertAt:         alertAt,
+	})
+	if err != nil {
+		return fmt.Errorf("store: update trip plan: %w", err)
+	}
+	return nil
+}
+
+// RecordCheck adds a row to trip_checks.
+func (s *Store) RecordCheck(ctx context.Context, tripID int64, c jobs.Check) error {
+	err := s.q.InsertTripCheck(ctx, storedb.InsertTripCheckParams{
+		TripID:          tripID,
+		CheckedAt:       c.At,
+		Kind:            lo.Ternary(c.Full, "full", "cheap"),
+		Live:            c.Live,
+		Outcome:         c.Outcome,
+		LatestDeparture: timePtr(c.LatestDeparture),
+	})
+	if err != nil {
+		return fmt.Errorf("store: record trip check: %w", err)
+	}
+	return nil
+}
+
+// MarkLeaveNowSent records the trip's "leave now" message as sent at at.
+func (s *Store) MarkLeaveNowSent(ctx context.Context, tripID int64, at time.Time) error {
+	if err := s.q.MarkLeaveNowSent(ctx, storedb.MarkLeaveNowSentParams{ID: tripID, LeaveNowSentAt: &at}); err != nil {
+		return fmt.Errorf("store: mark leave now sent: %w", err)
+	}
+	return nil
+}
+
+// MarkFallbackSent records the trip's fallback message as sent at at.
+func (s *Store) MarkFallbackSent(ctx context.Context, tripID int64, at time.Time) error {
+	if err := s.q.MarkFallbackSent(ctx, storedb.MarkFallbackSentParams{ID: tripID, FallbackSentAt: &at}); err != nil {
+		return fmt.Errorf("store: mark fallback sent: %w", err)
+	}
+	return nil
 }
 
 // MarkAlertSent records the trip's alert as sent at at, as message

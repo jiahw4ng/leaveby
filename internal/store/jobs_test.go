@@ -71,14 +71,24 @@ func TestTripForRecheck(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	trip.Plan.RailStations = []string{}
-	assert.Equal(t, jobs.Trip{Trip: trip, Status: "scheduled", TelegramID: 5, ChatID: 50, LeadMin: bot.DefaultLeadMin}, got)
+	assert.Equal(t, jobs.Trip{
+		Trip: trip, Status: "scheduled", TelegramID: 5, ChatID: 50,
+		LeadMin: bot.DefaultLeadMin, Prefs: core.DefaultPrefs(),
+	}, got)
 
 	sentAt := latest.Add(-15 * time.Minute)
 	require.NoError(t, s.MarkAlertSent(ctx, id, 321, sentAt))
 	got, _, err = s.TripForRecheck(ctx, id)
 	require.NoError(t, err)
 	assert.True(t, sentAt.Equal(got.AlertSentAt))
-	assert.Equal(t, 321, count(t, pool, `SELECT alert_message_id FROM trips WHERE id = $1`, id))
+
+	require.NoError(t, s.MarkLeaveNowSent(ctx, id, latest.Add(-2*time.Minute)))
+	require.NoError(t, s.MarkFallbackSent(ctx, id, latest.Add(-time.Minute)))
+	got, _, err = s.TripForRecheck(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, 321, got.AlertMessageID)
+	assert.True(t, latest.Add(-2*time.Minute).Equal(got.LeaveNowSentAt))
+	assert.True(t, latest.Add(-time.Minute).Equal(got.FallbackSentAt))
 
 	require.NoError(t, s.ExpireTrip(ctx, id))
 	assert.Equal(t, "expired", status(t, pool, id))
@@ -103,7 +113,7 @@ func TestAlert_EndToEnd(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 	sender := &recordingSender{sent: make(chan bot.Message, 1)}
-	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Clock: clock.Real{}, Log: quiet}, slog.New(slog.DiscardHandler))
+	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.NoError(t, worker.Start(ctx))
 	t.Cleanup(func() { _ = worker.Stop(context.Background()) })
@@ -121,7 +131,8 @@ func TestAlert_EndToEnd(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Eventually(t, func() bool {
 		return count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'scheduled'`) == 1
-	}, 5*time.Second, 50*time.Millisecond, "snoozed until the latest departure, to expire the trip")
+	}, 5*time.Second, 50*time.Millisecond, "snoozed until the next recheck")
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM trip_checks WHERE trip_id = $1`, id))
 }
 
 type recordingSender struct {
@@ -143,3 +154,61 @@ func (r *recordingSender) Edit(context.Context, int64, int, bot.Message) error {
 func (r *recordingSender) RemoveButtons(context.Context, int64, int) error { return nil }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestTripForRecheck_FromHomeAndPrefs(t *testing.T) {
+	ctx := context.Background()
+	s, _ := open(t)
+	home := bartley
+	u := bot.NewUser(5, 50)
+	u.Home = &home
+	u.Prefs.BusOn, u.Prefs.MaxWalkM, u.Prefs.FareType = false, 500, "student"
+	require.NoError(t, s.SaveUser(ctx, u))
+	latest := time.Now().Add(time.Hour)
+	id, err := s.ScheduleTrip(ctx, 5, bot.Trip{
+		From: bartley, To: oasis, ArriveBy: latest.Add(time.Hour),
+		Plan: core.TripPlan{RouteKey: "MRT:NE:NE12>NE17", LatestDeparture: latest, FirstBoardAt: latest}, AlertAt: latest,
+	})
+	require.NoError(t, err)
+	got, _, err := s.TripForRecheck(ctx, id)
+	require.NoError(t, err)
+	assert.True(t, got.FromHome, "the trip starts from the home's row")
+	assert.Equal(t, u.Prefs, got.Prefs)
+
+	id2, err := s.ScheduleTrip(ctx, 5, bot.Trip{
+		From: oasis, To: bartley, ArriveBy: latest.Add(time.Hour),
+		Plan: core.TripPlan{RouteKey: "MRT:NE:NE17>NE12", LatestDeparture: latest, FirstBoardAt: latest}, AlertAt: latest,
+	})
+	require.NoError(t, err)
+	got, _, err = s.TripForRecheck(ctx, id2)
+	require.NoError(t, err)
+	assert.False(t, got.FromHome)
+}
+
+func TestUpdateTripPlanAndRecordCheck(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	latest := time.Now().In(clock.SGT).Add(time.Hour).Truncate(time.Second)
+	_, id := scheduleTrip(t, s, latest)
+
+	moved := core.TripPlan{
+		RouteKey: "MRT:NE:NE12>NE17", LatestDeparture: latest.Add(-6 * time.Minute),
+		FirstBoardAt: latest.Add(-3 * time.Minute), RailStations: []string{"NE12", "NE17"},
+	}
+	require.NoError(t, s.UpdateTripPlan(ctx, id, moved, moved.LatestDeparture.Add(-15*time.Minute)))
+	got, _, err := s.TripForRecheck(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, moved, got.Plan, "a zero safe departure and boarding deadline are saved as none")
+	assert.True(t, moved.LatestDeparture.Add(-15*time.Minute).Equal(got.Trip.AlertAt), "the stored alert time")
+
+	require.NoError(t, s.RecordCheck(ctx, id, jobs.Check{At: latest.Add(-20 * time.Minute), Full: true, Live: false, Outcome: "rerouted", LatestDeparture: moved.LatestDeparture}))
+	require.NoError(t, s.RecordCheck(ctx, id, jobs.Check{At: latest.Add(-15 * time.Minute), Live: true, Outcome: "unchanged", LatestDeparture: moved.LatestDeparture}))
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM trip_checks WHERE trip_id = $1 AND kind = 'full' AND outcome = 'rerouted' AND NOT live`, id))
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM trip_checks WHERE trip_id = $1 AND kind = 'cheap' AND live`, id))
+}
+
+// unchanged is a Rechecker that finds nothing new.
+type unchanged struct{}
+
+func (unchanged) Recheck(_ context.Context, in core.RecheckInput) core.RecheckResult {
+	return core.RecheckResult{Outcome: core.Unchanged, Plan: in.Plan}
+}
