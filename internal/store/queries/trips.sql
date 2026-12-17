@@ -27,3 +27,28 @@ INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key
                    rail_stations, alert_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id;
+
+-- GetTripForRecheck loads a trip by ID for the RecheckTrip job, whatever its
+-- status, with what the job needs of its user: where to send the alert and
+-- the lead time it is due by.
+-- name: GetTripForRecheck :one
+SELECT t.id, t.status, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at, t.alert_sent_at,
+       u.telegram_user_id, u.telegram_chat_id, u.lead_minutes,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE t.id = $1;
+
+-- name: MarkAlertSent :exec
+UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1;
+
+-- ExpireTrip ends a scheduled trip whose latest departure has passed. A trip
+-- already ended keeps its status.
+-- name: ExpireTrip :exec
+UPDATE trips SET status = 'expired' WHERE id = $1 AND status = 'scheduled';

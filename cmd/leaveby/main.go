@@ -1,8 +1,8 @@
-// Command leaveby runs the LeaveBy Telegram bot (make bot).
+// Command leaveby runs the LeaveBy Telegram bot (make bot), and the river
+// worker that sends trip alerts (internal/jobs).
 //
-// Users, conversations and the OneMap token are kept in Postgres, migrated on
-// start-up. It sends no alerts yet: those need the river worker
-// (docs/LeaveBy design.md).
+// Users, trips, conversations, the OneMap token and river's jobs are kept in
+// Postgres, migrated on start-up.
 //
 // Configuration comes from the environment, or from .env when run by hand:
 // DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, ONEMAP_EMAIL,
@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/jiahw4ng/leaveby/internal/bot"
 	"github.com/jiahw4ng/leaveby/internal/clock"
@@ -25,6 +26,7 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/dotenv"
 	"github.com/jiahw4ng/leaveby/internal/fares"
 	"github.com/jiahw4ng/leaveby/internal/google"
+	"github.com/jiahw4ng/leaveby/internal/jobs"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 	"github.com/jiahw4ng/leaveby/internal/store"
 	"github.com/jiahw4ng/leaveby/internal/telegram"
@@ -125,6 +127,13 @@ func run() error {
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)
 	}
+	worker, err := jobs.NewClient(st.Pool(), &jobs.Worker{Store: st, Sender: tg, Clock: clock.Real{}, Log: log}, log)
+	if err != nil {
+		return err
+	}
+	if err := worker.Start(ctx); err != nil {
+		return fmt.Errorf("start job worker: %w", err)
+	}
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
@@ -133,6 +142,22 @@ func run() error {
 	log.Info("bot started")
 	tg.Run(ctx, b.Handle)
 	<-cleanupDone // before the store closes
+	stopWorker(worker, log)
 	log.Info("bot stopped")
 	return nil
+}
+
+// workerStopTimeout is how long jobs in progress get to finish on shutdown.
+// Jobs still running are cancelled; river runs them again on the next
+// start.
+const workerStopTimeout = 10 * time.Second
+
+// stopWorker stops the job worker before the store closes. ctx is done by
+// now, so it gets a fresh one.
+func stopWorker(worker interface{ Stop(context.Context) error }, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), workerStopTimeout)
+	defer cancel()
+	if err := worker.Stop(ctx); err != nil {
+		log.Warn("stop job worker", "err", err)
+	}
 }

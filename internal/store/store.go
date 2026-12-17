@@ -1,9 +1,10 @@
-// Package store keeps LeaveBy's users, places, conversations and API tokens
-// in Postgres (docs/LeaveBy design.md, Data model). It implements bot.Store
-// and onemap.TokenStore.
+// Package store keeps LeaveBy's users, places, trips, conversations and API
+// tokens in Postgres (docs/LeaveBy design.md, Data model). It implements
+// bot.Store, jobs.Store and onemap.TokenStore.
 //
 // The SQL lives in queries/; storedb is generated from it and from the goose
-// migrations in /migrations by sqlc (make gen). Open applies the migrations.
+// migrations in /migrations by sqlc (make gen). Open applies the migrations,
+// then river's, for its job tables in the same database.
 package store
 
 import (
@@ -16,8 +17,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/jiahw4ng/leaveby/internal/bot"
+	"github.com/jiahw4ng/leaveby/internal/jobs"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
 	"github.com/jiahw4ng/leaveby/internal/store/storedb"
 	"github.com/jiahw4ng/leaveby/migrations"
@@ -25,6 +30,7 @@ import (
 
 var (
 	_ bot.Store         = (*Store)(nil)
+	_ jobs.Store        = (*Store)(nil)
 	_ onemap.TokenStore = (*Store)(nil)
 )
 
@@ -32,6 +38,9 @@ var (
 type Store struct {
 	pool *pgxpool.Pool
 	q    *storedb.Queries
+	// river inserts jobs, in the transaction that needs them. It works none:
+	// jobs.NewClient makes the client that does.
+	river *river.Client[pgx.Tx]
 }
 
 // Open connects to the database at url and applies any pending migrations,
@@ -49,11 +58,19 @@ func Open(ctx context.Context, url string, log *slog.Logger) (*Store, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &Store{pool: pool, q: storedb.New(pool)}, nil
+	rc, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Logger: log})
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("store: job client: %w", err)
+	}
+	return &Store{pool: pool, q: storedb.New(pool), river: rc}, nil
 }
 
 // Close closes the store's connections.
 func (s *Store) Close() { s.pool.Close() }
+
+// Pool is the store's connection pool, for the river client that works jobs.
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 func migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 	p, closeDB, err := newMigrator(pool)
@@ -67,6 +84,17 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
 	}
 	for _, r := range results {
 		log.Info("migration applied", "source", r.Source.Path, "duration", r.Duration)
+	}
+	m, err := rivermigrate.New(riverpgxv5.New(pool), &rivermigrate.Config{Logger: log})
+	if err != nil {
+		return fmt.Errorf("store: river migrations: %w", err)
+	}
+	res, err := m.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	if err != nil {
+		return fmt.Errorf("store: river migrate: %w", err)
+	}
+	for _, v := range res.Versions {
+		log.Info("river migration applied", "version", v.Version, "duration", v.Duration)
 	}
 	return nil
 }
@@ -85,12 +113,17 @@ func newMigrator(pool *pgxpool.Pool) (p *goose.Provider, closeDB func(), err err
 
 // inTx runs f in a transaction, committed if f returns nil.
 func (s *Store) inTx(ctx context.Context, f func(q *storedb.Queries) error) error {
+	return s.inRawTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error { return f(q) })
+}
+
+// inRawTx is inTx, also giving f the transaction, for river's inserts.
+func (s *Store) inRawTx(ctx context.Context, f func(tx pgx.Tx, q *storedb.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }() // a no-op after Commit
-	if err := f(s.q.WithTx(tx)); err != nil {
+	if err := f(tx, s.q.WithTx(tx)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

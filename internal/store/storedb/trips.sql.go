@@ -23,6 +23,17 @@ func (q *Queries) CloseScheduledTrip(ctx context.Context, userID int64) error {
 	return err
 }
 
+const expireTrip = `-- name: ExpireTrip :exec
+UPDATE trips SET status = 'expired' WHERE id = $1 AND status = 'scheduled'
+`
+
+// ExpireTrip ends a scheduled trip whose latest departure has passed. A trip
+// already ended keeps its status.
+func (q *Queries) ExpireTrip(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, expireTrip, id)
+	return err
+}
+
 const getScheduledTrip = `-- name: GetScheduledTrip :one
 
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
@@ -89,6 +100,83 @@ func (q *Queries) GetScheduledTrip(ctx context.Context, telegramUserID int64) (G
 	return i, err
 }
 
+const getTripForRecheck = `-- name: GetTripForRecheck :one
+SELECT t.id, t.status, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at, t.alert_sent_at,
+       u.telegram_user_id, u.telegram_chat_id, u.lead_minutes,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE t.id = $1
+`
+
+type GetTripForRecheckRow struct {
+	ID              int64
+	Status          string
+	ArriveBy        time.Time
+	RouteKey        string
+	LatestDeparture time.Time
+	SafeDeparture   *time.Time
+	FirstBoardAt    time.Time
+	BoardDeadline   *time.Time
+	RailStations    []string
+	AlertAt         time.Time
+	AlertSentAt     *time.Time
+	TelegramUserID  int64
+	TelegramChatID  int64
+	LeadMinutes     int32
+	FromLabel       *string
+	FromLat         float64
+	FromLng         float64
+	FromAddress     *string
+	FromPostalCode  *string
+	ToLabel         *string
+	ToLat           float64
+	ToLng           float64
+	ToAddress       *string
+	ToPostalCode    *string
+}
+
+// GetTripForRecheck loads a trip by ID for the RecheckTrip job, whatever its
+// status, with what the job needs of its user: where to send the alert and
+// the lead time it is due by.
+func (q *Queries) GetTripForRecheck(ctx context.Context, id int64) (GetTripForRecheckRow, error) {
+	row := q.db.QueryRow(ctx, getTripForRecheck, id)
+	var i GetTripForRecheckRow
+	err := row.Scan(
+		&i.ID,
+		&i.Status,
+		&i.ArriveBy,
+		&i.RouteKey,
+		&i.LatestDeparture,
+		&i.SafeDeparture,
+		&i.FirstBoardAt,
+		&i.BoardDeadline,
+		&i.RailStations,
+		&i.AlertAt,
+		&i.AlertSentAt,
+		&i.TelegramUserID,
+		&i.TelegramChatID,
+		&i.LeadMinutes,
+		&i.FromLabel,
+		&i.FromLat,
+		&i.FromLng,
+		&i.FromAddress,
+		&i.FromPostalCode,
+		&i.ToLabel,
+		&i.ToLat,
+		&i.ToLng,
+		&i.ToAddress,
+		&i.ToPostalCode,
+	)
+	return i, err
+}
+
 const insertTrip = `-- name: InsertTrip :one
 INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,
                    latest_departure, safe_departure, first_board_at, board_deadline,
@@ -128,4 +216,19 @@ func (q *Queries) InsertTrip(ctx context.Context, arg InsertTripParams) (int64, 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const markAlertSent = `-- name: MarkAlertSent :exec
+UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1
+`
+
+type MarkAlertSentParams struct {
+	ID             int64
+	AlertSentAt    *time.Time
+	AlertMessageID *int64
+}
+
+func (q *Queries) MarkAlertSent(ctx context.Context, arg MarkAlertSentParams) error {
+	_, err := q.db.Exec(ctx, markAlertSent, arg.ID, arg.AlertSentAt, arg.AlertMessageID)
+	return err
 }

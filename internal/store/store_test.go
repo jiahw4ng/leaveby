@@ -74,7 +74,7 @@ func open(t *testing.T) (*store.Store, *pgxpool.Pool) {
 	pool, err := pgxpool.New(ctx, url)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
-	_, err = pool.Exec(ctx, `TRUNCATE users, places, trips, trip_checks, conversations, api_tokens RESTART IDENTITY CASCADE`)
+	_, err = pool.Exec(ctx, `TRUNCATE users, places, trips, trip_checks, conversations, api_tokens, river_job RESTART IDENTITY CASCADE`)
 	require.NoError(t, err)
 	return s, pool
 }

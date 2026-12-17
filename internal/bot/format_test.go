@@ -90,3 +90,24 @@ func TestLegsText_Timeline(t *testing.T) {
 		"🏁 12:55  <b>Oasis</b>", legsText(it, from, to, true))
 	assert.Contains(t, legsText(it, from, to, false), "📍 <b>Home &amp; Co</b>\n")
 }
+
+func TestAlertMessage(t *testing.T) {
+	at := func(hh, mm int) time.Time { return time.Date(2026, 12, 17, hh, mm, 0, 0, clock.SGT) }
+	trip := Trip{
+		To: core.Place{Name: "Oasis <PE6>"}, ArriveBy: at(13, 0),
+		Plan: core.TripPlan{RouteKey: "BUS:158:62071>62139|MRT:NE:NE12>NE17|LRT:PG:PTC>PE6", LatestDeparture: at(12, 17), SafeDeparture: at(12, 7)},
+	}
+	assert.Equal(t, Message{Text: "⏰ <b>Leave by 12:17</b> (in 15 min)\n" +
+		"to reach <b>Oasis &lt;PE6&gt;</b> by 13:00 today (Thu 17 Dec)\n" +
+		"🚌 158 › 🟣 NE › ⚪ PG\n" +
+		"To be safe, leave <b>12:07</b> (in 5 min)"}, AlertMessage(trip, at(12, 2)))
+
+	late := AlertMessage(trip, at(12, 16).Add(30*time.Second))
+	assert.Contains(t, late.Text, "<b>Leave by 12:17</b> (now)", "under a minute left")
+	assert.NotContains(t, late.Text, "To be safe", "the safe departure has passed")
+
+	trip.Plan.RouteKey, trip.Plan.SafeDeparture = core.WalkOnlyKey, time.Time{}
+	walk := AlertMessage(trip, at(12, 2))
+	assert.Contains(t, walk.Text, "🚶 Walk only")
+	assert.NotContains(t, walk.Text, "To be safe", "no safe departure was found")
+}
