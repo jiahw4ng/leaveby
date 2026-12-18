@@ -155,8 +155,8 @@ func TestPrefs_OffersEveryFareType(t *testing.T) {
 }
 
 func TestCommands_IncludePrefs(t *testing.T) {
-	names := make([]string, 0, len(bot.Commands))
-	for _, c := range bot.Commands {
+	names := make([]string, 0, len(bot.Menu()))
+	for _, c := range bot.Menu() {
 		names = append(names, c.Name)
 	}
 	require.Contains(t, names, "prefs")

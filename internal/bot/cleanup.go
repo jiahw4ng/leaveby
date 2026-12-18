@@ -19,11 +19,17 @@ const (
 func (b *TelegramBot) RunCleanup(ctx context.Context) {
 	t := time.NewTicker(cleanupEvery)
 	defer t.Stop()
+
+	// an infinite loop
 	for {
+		// run CleanUp
 		b.CleanUp(ctx)
+
 		select {
+		// if ctx is done, return
 		case <-ctx.Done():
 			return
+		// otherwise wait for the next tick
 		case <-t.C:
 		}
 	}

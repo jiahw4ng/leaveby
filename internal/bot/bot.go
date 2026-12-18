@@ -22,12 +22,30 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
-// Commands lists the commands for Telegram's command menu, in order.
-var Commands = []struct{ Name, Description string }{
-	{"plan", "Find the latest time to leave"},
-	{"home", "Change your home"},
-	{"prefs", "Change your route and alert settings"},
-	{"cancel", "Stop what you are doing"},
+// command is a slash command: its name, its line in Telegram's menu and what it does. Each run
+// replaces the current flow.
+type command struct {
+	name        string
+	description string
+	run         func(*session, context.Context) error
+}
+
+var commands = []command{
+	{"start", "Welcome", (*session).start},
+	{"plan", "Find the latest time to leave", (*session).startPlan},
+	{"home", "Change your home", (*session).startHome},
+	{"prefs", "Change your route and alert settings", (*session).startPrefs},
+	{"cancel", "Stop what you are doing", (*session).cancel},
+}
+
+// MenuItem is one line of Telegram's command menu.
+type MenuItem struct{ Name, Description string }
+
+// Menu lists the commands for Telegram's menu, in order.
+func Menu() []MenuItem {
+	return lo.Map(commands, func(c command, _ int) MenuItem {
+		return MenuItem{c.name, c.description}
+	})
 }
 
 // TelegramBot handles updates. Its fields are set once at start-up; it is safe for
@@ -72,23 +90,23 @@ func (b *TelegramBot) handle(ctx context.Context, u Update, notice *string) (err
 
 	// fetch user from store, create with default prefs on first contact
 	// get their conversation too
-	s, err := b.loadUserSession(ctx, u)
+	userSession, err := b.loadUserSession(ctx, u)
 	if err != nil {
 		return err
 	}
 
 	// run update
-	if *notice, err = s.dispatch(ctx, u); err != nil {
+	if *notice, err = userSession.dispatch(ctx, u); err != nil {
 		return err
 	}
 
 	// write a pending edit to a tapped message
-	if err := s.flush(ctx); err != nil {
+	if err := userSession.flush(ctx); err != nil {
 		return err
 	}
 
 	// store the convo in postgres, or delete if flow ended
-	return s.saveConversation(ctx)
+	return userSession.saveConversation(ctx)
 }
 
 func (b *TelegramBot) lockFor(userID int64) *sync.Mutex {
@@ -164,25 +182,15 @@ func (s *session) dispatch(ctx context.Context, u Update) (string, error) {
 	}
 }
 
-// command starts a flow, replacing the current one.
+// command runs a slash command. Unknown ones get the help text.
 func (s *session) command(ctx context.Context, name string) error {
-	inFlow := s.conv.Flow != ""
 	s.dropPrompt(ctx)
-	s.conv = Conversation{}
-	switch name {
-	case "start":
-		return s.start(ctx)
-	case "plan":
-		return s.startPlan(ctx)
-	case "home":
-		return s.startHome(ctx)
-	case "prefs":
-		return s.startPrefs(ctx)
-	case "cancel":
-		return s.send(ctx, Message{Text: lo.Ternary(inFlow, textCancelled, textNothingToCancel)})
-	default:
+	cmd, ok := lo.Find(commands, func(c command) bool { return c.name == name })
+	if !ok {
+		s.end()
 		return s.send(ctx, Message{Text: textHelp})
 	}
+	return cmd.run(s, ctx)
 }
 
 // start is /start: a welcome, then the home to set if there is none.
@@ -326,19 +334,27 @@ func (s *session) flush(ctx context.Context) error {
 	t := &s.tap
 	switch {
 	case t.dirty:
+		// new content
+		// edit the tapped message
 		t.dirty = false
 		if err := s.b.Sender.Edit(ctx, s.chat, t.id, *t.msg); err != nil {
 			s.b.log().WarnContext(ctx, "edit message", "user", s.user.TelegramID, "err", err)
+
+			// if edit failed, send as a new message
 			id, err := s.b.Sender.Send(ctx, s.chat, *t.msg)
 			if err != nil {
 				return err
 			}
+
+			// live buttons move to new message
 			if s.conv.PromptID == t.id {
 				s.conv.PromptID = id
 			}
 			t.id = id
 		}
 	case t.strip:
+		// nothing new to say
+		// just remove its buttons
 		t.strip = false
 		if err := s.b.Sender.RemoveButtons(ctx, s.chat, t.id); err != nil {
 			s.b.log().DebugContext(ctx, "remove buttons", "user", s.user.TelegramID, "err", err)
@@ -381,4 +397,11 @@ func (s *session) removeButtons(ctx context.Context, id int) {
 	if err := s.b.Sender.RemoveButtons(ctx, s.chat, id); err != nil {
 		s.b.log().DebugContext(ctx, "remove buttons", "user", s.user.TelegramID, "err", err)
 	}
+}
+
+// cancel is /cancel: it leaves the current flow, if any.
+func (s *session) cancel(ctx context.Context) error {
+	text := lo.Ternary(s.conv.Flow != "", textCancelled, textNothingToCancel)
+	s.end()
+	return s.send(ctx, Message{Text: text})
 }

@@ -47,7 +47,7 @@ func NewClient(token string, log *slog.Logger) (*Client, error) {
 
 // SetCommands fills Telegram's command menu.
 func (c *Client) SetCommands(ctx context.Context) error {
-	cmds := lo.Map(bot.Commands, func(cmd struct{ Name, Description string }, _ int) models.BotCommand {
+	cmds := lo.Map(bot.Menu(), func(cmd bot.MenuItem, _ int) models.BotCommand {
 		return models.BotCommand{Command: cmd.Name, Description: cmd.Description}
 	})
 	_, err := c.api.SetMyCommands(ctx, &tgbot.SetMyCommandsParams{Commands: cmds})
@@ -191,11 +191,13 @@ func keyboard(rows [][]bot.Button) models.ReplyMarkup {
 	if len(rows) == 0 {
 		return nil
 	}
-	return models.InlineKeyboardMarkup{InlineKeyboard: lo.Map(rows, func(row []bot.Button, _ int) []models.InlineKeyboardButton {
-		return lo.Map(row, func(b bot.Button, _ int) models.InlineKeyboardButton {
-			return models.InlineKeyboardButton{Text: b.Text, CallbackData: b.Data}
-		})
-	})}
+	return models.InlineKeyboardMarkup{
+		InlineKeyboard: lo.Map(rows, func(row []bot.Button, _ int) []models.InlineKeyboardButton {
+			return lo.Map(row, func(b bot.Button, _ int) models.InlineKeyboardButton {
+				return models.InlineKeyboardButton{Text: b.Text, CallbackData: b.Data}
+			})
+		}),
+	}
 }
 
 func noPreview() *models.LinkPreviewOptions {

@@ -117,6 +117,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// when run returns, close the store.
+	// this cannot happen too early because the bot, river worker and cleanup goroutine all use it,
+	// and they are stopped only when run returns.
+	// so we use a channel below to wait for cleanup to finish before returning
 	defer st.Close()
 
 	// get transit data
