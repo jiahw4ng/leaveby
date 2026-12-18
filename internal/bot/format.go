@@ -103,11 +103,8 @@ func changeDestText(to core.Place) string {
 }
 
 func noMatchText(query string) string {
-	return "I couldn't find “" + esc(query) + "”. Check the spelling, or send a postal code or share a location instead."
-}
-
-func tooManyText(query string) string {
-	return "“" + esc(query) + "” matches too many places. Add a block number, street name or postal code."
+	return "I couldn't find “" + esc(query) + "”. Try its full name, a building or street name, or a nearby MRT station. " +
+		"You can also send a postal code or share a location."
 }
 
 // confirmPlaceText asks whether p is the place meant (UC07 3), and for a
@@ -136,11 +133,16 @@ func rejectedPlaceText(purpose string, p core.Place) string {
 	return "Not <b>" + placeName(p) + "</b>."
 }
 
-func candidatesText(cands []core.Place) string {
+// candidatesText lists the places to pick from. more says that others matched
+// too, so the place meant may be missing.
+func candidatesText(cands []core.Place, more bool) string {
 	var b strings.Builder
 	b.WriteString("Which one?\n")
 	for i, c := range cands {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, placeBlock(c))
+	}
+	if more {
+		b.WriteString("\n\nNot here? There are more matches: send a fuller name, a street name or a postal code.")
 	}
 	return b.String()
 }

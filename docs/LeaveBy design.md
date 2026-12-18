@@ -592,7 +592,8 @@ Only the buttons of the conversation's current prompt message are live: the conv
   - **Refresh:** fetch a new token when less than an hour remains, or after a 401.
   - **Concurrency:** a mutex makes parallel requests share one refresh.
 - **Google requests:** every request sends `travelMode: TRANSIT`, `computeAlternativeRoutes: true`, `regionCode: SG`, `languageCode: en`, metric units, and either `arrivalTime` or `departureTime`. The client is the REST one, since API keys work only over REST.
-- **Search results:** OneMap search is fuzzy and can return hundreds of matches. The adapter returns raw matches and the found count; core removes duplicates within 20 metres. One match is confirmed with the user, 2 to 5 are shown as buttons, and more than 5 make the bot ask for a block number, street or postal code.
+- **Search results:** OneMap search is fuzzy and can return hundreds of matches. It has no popularity or score, and sorts each page of 10 by name. The adapter returns the raw matches of up to 3 pages and the found count; core ranks them by name (exact, MRT and LRT stations, names whose initials are the query, names starting with it, others, and last minor places such as viaducts and taxi stands) and removes duplicates within 20 metres. One match is confirmed with the user, 2 to 5 are shown as buttons, and for more than 5 the best 5 are shown with an invitation to add detail.
+- **Search retry:** a search that finds nothing is tried once more without "blk" before a block number, and with "NUS" spelled out, since OneMap understands neither.
 - **Timeouts:** Google calls time out after 10 seconds, other calls after 5. A search's requests run one after another, since each depends on the last.
 - **Retries:** one retry after 300 ms for network errors, timeouts and 5xx responses. No retry for 4xx, including Google's 429 (quota).
 - **Caching:** train service alerts are cached for 60 seconds and shared across trips. Bus arrivals are not cached across stops.
@@ -635,7 +636,7 @@ OneMap routing is no longer used; its rows are kept for the record. OneMap searc
 | OneMap routing | After the last train and bus, the only result is a walk-only route, e.g. 6.9 km and 83 minutes at 2 AM | Itinerary filter 2 drops long walk-only routes |
 | OneMap routing | A date a year ahead is accepted, despite the documented 1-month limit, and returns today's timetable | Itinerary filter 1 limits trips to today and tomorrow |
 | OneMap routing | `maxWalkDistance` is not echoed and is ignored; `walkLimitExceeded` stays false on a 6.9 km walk | Itinerary filter 3 enforces the user's maximum |
-| OneMap search | Typos such as "Bedpk" still match; "Bedok" returns 866 results; The Interlace returns all its blocks; "216B Bidadari" returns one | Confirm single matches; ask for more detail above 5 |
+| OneMap search | Typos such as "Bedpk" still match; "Bedok" returns 866 results; The Interlace returns all its blocks; "216B Bidadari" returns one | Confirm single matches; offer the best 5 above that |
 | OneMap reverse geocode | Returns nothing along Lim Chu Kang Road; returns several blocks at The Interlace | Route from the user's own pin; show the nearest address or "Shared location" |
 | LTA Train Service Alerts | Normal service returns `Status` 1 with empty `AffectedSegments`; `Message` held a bus 170 diversion | Detect disruptions only from `Status` 2 and `AffectedSegments` |
 | LTA Train Service Alerts (guide v6.11) | Minor delays appear only as `Message` text with `Status` 1, e.g. "SWL - Additional travelling time of 15 minutes" | Show matching messages as notes; never re-route on them |

@@ -59,9 +59,7 @@ type Sender interface {
 
 // Places finds places (UC07). *onemap.Client implements it.
 type Places interface {
-	// Search returns the first page of raw matches and how many were found
-	// in all.
-	Search(ctx context.Context, query string) (places []core.Place, found int, err error)
+	core.PlaceSearcher
 	// Reverse names a point; ok is false when nothing is near.
 	Reverse(ctx context.Context, p core.LatLng) (place core.Place, ok bool, err error)
 }

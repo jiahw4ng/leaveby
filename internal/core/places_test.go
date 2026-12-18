@@ -60,7 +60,7 @@ func TestNarrowPlaces_ExactStationFirst(t *testing.T) {
 func TestNarrowPlaces_NoExactMatch(t *testing.T) {
 	got, exact := core.NarrowPlaces("Punggol", punggolMRT)
 	require.False(t, exact)
-	require.Equal(t, []string{"PUNGGOL COAST MRT STATION (NE18)", "PUNGGOL MRT STATION (NE17)"}, names(got), "OneMap's order")
+	require.Equal(t, []string{"PUNGGOL MRT STATION (NE17)", "PUNGGOL COAST MRT STATION (NE18)"}, names(got), "the station named comes first")
 }
 
 func TestNarrowPlaces_MergesStationLines(t *testing.T) {
@@ -90,4 +90,27 @@ func TestNarrowPlaces_DuplicatesWithin20m(t *testing.T) {
 		pl("216B BIDADARI CARPARK", 1.3360000, 103.8700000),    // ~110 m away
 	})
 	require.Equal(t, []string{"216B BIDADARI PARK DRIVE", "216B BIDADARI CARPARK"}, names(got))
+}
+
+// OneMap's matches for "woodlands checkpoint" on 18 Dec 2026, in its order.
+var woodlandsCheckpoint = []core.Place{
+	pl("BLK A (WOODLANDS CHECKPOINT)", 1.446418, 103.769922),
+	pl("BLK B (WOODLANDS CHECKPOINT)", 1.443976, 103.768821),
+	pl("BLK C (WOODLANDS CHECKPOINT)", 1.445779, 103.768551),
+	pl("BLK D (WOODLANDS CHECKPOINT)", 1.446112, 103.767836),
+	pl("OLD WOODLANDS CHECKPOINT", 1.444057, 103.770485),
+	pl("WOODLANDS CHECKPOINT", 1.445647, 103.768596), // 15 m from BLK C
+	pl("WOODLANDS CHECKPOINT PUMP SUMP", 1.442928, 103.769336),
+	pl("WOODLANDS CHECKPOINT VIADUCT", 1.437077, 103.769045),
+	pl("WOODLANDS CHECKPOINT VIADUCT", 1.440055, 103.768200),
+	pl("WOODLANDS TRAIN CHECKPOINT", 1.444729, 103.769608),
+	pl("BLK E (WOODLANDS CHECKPOINT)", 1.446637, 103.768013),
+	pl("WOODLANDS CHECKPOINT (EXTENSION)", 1.442610, 103.770629),
+}
+
+func TestNarrowPlaces_ExactMatchSurvivesNearbyEarlierMatch(t *testing.T) {
+	got, exact := core.NarrowPlaces("woodlands checkpoint", woodlandsCheckpoint)
+	require.True(t, exact)
+	require.Equal(t, woodlandsCheckpoint[5], got[0])
+	require.NotContains(t, names(got), "BLK C (WOODLANDS CHECKPOINT)", "the same place as the exact match")
 }

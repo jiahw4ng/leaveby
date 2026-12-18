@@ -28,18 +28,27 @@ const (
 // UC07 would ask for more detail on almost every station name. So:
 //
 //  1. Exits are dropped when their station is also a match.
-//  2. A station's per-line entries merge into one, named with all its codes.
+//  2. Matches are ranked (rankPlace): first those whose name equals the
+//     query, ignoring case, "STATION" and line codes; then MRT and LRT
+//     stations; then names whose initials are the query, or that start with
+//     it; and last, places people
+//     rarely travel to. Equals keep OneMap's order.
+//  3. A station's per-line entries merge into one, named with all its codes.
 //     For example, "Serangoon MRT" becomes "SERANGOON MRT STATION (CC13 / NE12)".
-//  3. Matches within 20 m of an earlier one are dropped.
-//  4. Matches whose name equals the query, ignoring case, "STATION" and line
-//     codes, move to the front; otherwise OneMap's order stands.
+//  4. Matches within 20 m of an earlier one are dropped. Step 2 comes first so
+//     that this never drops the place the user named: WOODLANDS CHECKPOINT is
+//     15 m from its BLK C, which OneMap lists earlier.
 //
 // exact is true when exactly one candidate equals the query that way, e.g.
 // "Punggol MRT" for PUNGGOL MRT STATION (NE17), so UC07 can confirm it alone.
+// It is false if the query also names a station: "Jalan Besar" is a road, but
+// more likely means JALAN BESAR MRT STATION.
 func NarrowPlaces(query string, matches []Place) (cands []Place, exact bool) {
 	matches = dropExitsOfListedStations(matches)
-	merged := mergeSamePlaces(matches)
-	return exactMatchesFirst(query, lo.Map(merged, func(c *candidate, _ int) Place { return c.place() }))
+	matches = sortByRank(query, matches)
+	cands = lo.Map(mergeSamePlaces(matches), func(c *candidate, _ int) Place { return c.place() })
+	ranks := lo.CountValuesBy(cands, func(p Place) int { return rankPlace(query, p) })
+	return cands, ranks[rankExact] == 1 && ranks[rankNamedStation] == 0
 }
 
 // candidate is a match being merged with the matches that denote the same
@@ -117,7 +126,7 @@ func dropExitsOfListedStations(matches []Place) []Place {
 	})
 }
 
-// mergeSamePlaces is steps 2 and 3: each match either merges into the first
+// mergeSamePlaces is steps 3 and 4: each match either merges into the first
 // earlier candidate for the same place, or starts a new candidate.
 func mergeSamePlaces(matches []Place) []*candidate {
 	var cands []*candidate
@@ -130,13 +139,4 @@ func mergeSamePlaces(matches []Place) []*candidate {
 		cands = append(cands, c)
 	}
 	return cands
-}
-
-// exactMatchesFirst is step 4.
-func exactMatchesFirst(query string, cands []Place) ([]Place, bool) {
-	q := normaliseName(query)
-	exactOnes, rest := lo.FilterReject(cands, func(p Place, _ int) bool {
-		return q != "" && normaliseName(p.Name) == q
-	})
-	return append(exactOnes, rest...), len(exactOnes) == 1
 }

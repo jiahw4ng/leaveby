@@ -8,8 +8,8 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
-// maxCandidates is the most places UC07 offers as buttons (2b); more asks
-// the user for detail instead (2c).
+// maxCandidates is the most places UC07 offers as buttons (2b). If there are
+// more, it offers the best ones and invites more detail (2c).
 const maxCandidates = 5
 
 // startHome is /home, and /start for a user without a home (UC08).
@@ -82,24 +82,21 @@ func (s *session) placeInput(ctx context.Context, text string, loc *core.LatLng)
 	if text == "" {
 		return s.send(ctx, Message{Text: textSendPlace})
 	}
-	matches, found, err := s.b.Places.Search(ctx, text)
+	m, err := core.FindPlaces(ctx, s.b.Places, text)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "place search", "user", s.user.TelegramID, "err", err)
 		return s.send(ctx, Message{Text: textSearchDown})
 	}
-	cands, exact := core.NarrowPlaces(text, matches)
-	// OneMap returns one page of matches. If there were more, the candidates
-	// are incomplete, so only an exact match can be trusted.
-	more := found > len(matches)
+	cands := m.Candidates
 	switch {
 	case len(cands) == 0:
 		return s.send(ctx, Message{Text: noMatchText(text)}) // 2a
-	case exact || len(cands) == 1 && !more:
+	case m.Exact || len(cands) == 1 && !m.More:
 		return s.confirmPlace(ctx, cands[0]) // 3
-	case len(cands) > maxCandidates || more:
-		return s.send(ctx, Message{Text: tooManyText(text)}) // 2c
+	case len(cands) > maxCandidates || m.More:
+		return s.offerCandidates(ctx, cands[:min(len(cands), maxCandidates)], true) // 2c
 	default:
-		return s.offerCandidates(ctx, cands) // 2b
+		return s.offerCandidates(ctx, cands, false) // 2b
 	}
 }
 
@@ -150,8 +147,9 @@ func (s *session) confirmButton(ctx context.Context, key string) (bool, error) {
 	}
 }
 
-// offerCandidates shows 2 to 5 places as buttons (UC07 2b).
-func (s *session) offerCandidates(ctx context.Context, cands []core.Place) error {
+// offerCandidates shows up to 5 places as buttons (UC07 2b). more says that
+// others matched too (2c).
+func (s *session) offerCandidates(ctx context.Context, cands []core.Place, more bool) error {
 	s.conv.Step = stepPlacePick
 	s.conv.Place.Candidates = cands
 	s.conv.Place.Pending = nil
@@ -160,7 +158,7 @@ func (s *session) offerCandidates(ctx context.Context, cands []core.Place) error
 		rows = append(rows, []Button{{Text: candidateLabel(i, c), Data: cbPick + ":" + strconv.Itoa(i)}})
 	}
 	rows = append(rows, []Button{{Text: "None of these", Data: cbPick + ":" + cbPickNone}})
-	return s.prompt(ctx, Message{Text: candidatesText(cands), Buttons: rows})
+	return s.prompt(ctx, Message{Text: candidatesText(cands, more), Buttons: rows})
 }
 
 func (s *session) pickButton(ctx context.Context, key, value string) (bool, error) {

@@ -55,14 +55,18 @@ func connect(ctx context.Context, cfg config) (*services, error) {
 func (s *services) close() { _ = s.google.Close() }
 
 // recorderIn returns a OneMap Record hook that saves each response in dir,
-// named after its kind and search text.
+// named after its kind, search text and page.
 func recorderIn(dir string) (func(kind string, q url.Values, body []byte), error) {
 	if err := os.MkdirAll(dir, recordDirPerm); err != nil {
 		return nil, err
 	}
 	safeName := strings.NewReplacer(" ", "_", "/", "_")
 	return func(kind string, q url.Values, body []byte) {
-		name := kind + "-" + safeName.Replace(q.Get("searchVal")) + ".json"
+		name := kind + "-" + safeName.Replace(q.Get("searchVal"))
+		if page := q.Get("pageNum"); page != "" && page != "1" {
+			name += "-page" + page
+		}
+		name += ".json"
 		if err := os.WriteFile(filepath.Join(dir, name), body, recordFilePerm); err != nil {
 			fmt.Fprintln(os.Stderr, "record:", err)
 		}

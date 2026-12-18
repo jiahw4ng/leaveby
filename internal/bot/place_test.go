@@ -92,11 +92,11 @@ func TestPlace_NoMatch(t *testing.T) {
 	h := newHarness(t)
 	h.command("home")
 	h.text("Nowhere <b>")
-	requireContains(t, h.last(), "I couldn't find “Nowhere &lt;b&gt;”")
+	requireContains(t, h.last(), "I couldn't find “Nowhere &lt;b&gt;”", "nearby MRT station")
 	require.True(t, h.inFlow())
 }
 
-func TestPlace_TooMany(t *testing.T) {
+func TestPlace_TooManyOffersTheFirstFive(t *testing.T) {
 	h := newHarness(t)
 	var many []core.Place
 	for i := range 8 {
@@ -105,15 +105,29 @@ func TestPlace_TooMany(t *testing.T) {
 	h.places.search["bedok"] = many
 	h.command("home")
 	h.text("bedok")
-	requireContains(t, h.last(), "matches too many places")
+	requireContains(t, h.last(), "Which one?", "There are more matches")
+	require.Equal(t, []string{"1. BEDOK 0", "2. BEDOK 1", "3. BEDOK 2", "4. BEDOK 3", "5. BEDOK 4", "None of these"}, h.labels())
+
+	h.tap("5. BEDOK 4")
+	require.Equal(t, many[4], *h.user().Home)
 }
 
-func TestPlace_MorePagesThanShownIsTooMany(t *testing.T) {
+func TestPlace_MoreFoundThanReturnedSaysSo(t *testing.T) {
 	h := newHarness(t)
-	h.places.found["tampines"] = 120 // OneMap returned one page of many
+	h.places.found["tampines"] = 120 // OneMap returned a few pages of many
 	h.command("home")
 	h.text("tampines")
-	requireContains(t, h.last(), "matches too many places")
+	requireContains(t, h.last(), "Which one?", "There are more matches")
+	require.Len(t, h.labels(), 4)
+}
+
+func TestPlace_BlockPrefixIsRetriedWithout(t *testing.T) {
+	h := newHarness(t)
+	home := core.Place{Name: "216B BIDADARI PARK DRIVE", LatLng: core.LatLng{Lat: 1.335, Lng: 103.87}}
+	h.places.search["216b bidadari park drive"] = []core.Place{home}
+	h.command("home")
+	h.text("Blk 216B Bidadari Park Drive")
+	requireContains(t, h.last(), "Set this as your home?", "216B BIDADARI PARK DRIVE")
 }
 
 func TestPlace_SharedLocationKeepsItsCoordinates(t *testing.T) {

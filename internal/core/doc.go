@@ -9,7 +9,7 @@
 //
 //	UC01 Find latest departure   Planner.Plan, RouteOptions, Planner.SafeDeparture
 //	UC04 Missed-departure        Planner.Fallback
-//	UC07 Resolve place           NarrowPlaces
+//	UC07 Resolve place           FindPlaces
 //
 // See "LeaveBy design.md", sections Core algorithms and Itinerary filters, for
 // why the search works the way it does.

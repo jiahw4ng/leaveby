@@ -29,8 +29,11 @@ var (
 	// and the codes: "SERANGOON MRT STATION (NE12)",
 	// "DHOBY GHAUT MRT STATION (NS24 / NE6 / CC1)".
 	codesRe = regexp.MustCompile(`^(.*\bSTATION)\s*\(([^)]*)\)$`)
-	parenRe = regexp.MustCompile(`\([^)]*\)`)
-	spaceRe = regexp.MustCompile(`\s+`)
+	// lineCodesRe matches the line codes after a station's name, capturing the
+	// word before them. Other brackets tell places apart: WOODLANDS CHECKPOINT
+	// (EXTENSION) is not WOODLANDS CHECKPOINT.
+	lineCodesRe = regexp.MustCompile(`\b(STATION|MRT|LRT)\s*\([^)]*\)`)
+	spaceRe     = regexp.MustCompile(`\s+`)
 )
 
 // parseStation splits a station entry into its name and line codes. A name
@@ -55,6 +58,13 @@ func exitOf(name string) (st stationName, ok bool) {
 	return stationName(sm[1]), true
 }
 
+// isRailStation reports whether name is an MRT or LRT station, rather than
+// another kind ("BEDOK POLICE STATION") or an exit.
+func isRailStation(name string) bool {
+	st, _ := parseStation(name)
+	return strings.HasSuffix(string(st), " MRT STATION") || strings.HasSuffix(string(st), " LRT STATION")
+}
+
 // splitCodes splits "NS24 / NE6 / CC1" into its codes.
 func splitCodes(s string) []string {
 	return lo.Compact(lo.Map(strings.Split(s, "/"), func(c string, _ int) string { return strings.TrimSpace(c) }))
@@ -64,7 +74,7 @@ func splitCodes(s string) []string {
 // codes and the word STATION removed, spaces collapsed. "Punggol MRT" and
 // "PUNGGOL MRT STATION (NE17)" both become "PUNGGOL MRT".
 func normaliseName(s string) string {
-	s = parenRe.ReplaceAllString(upper(s), " ")
+	s = lineCodesRe.ReplaceAllString(upper(s), "$1 ")
 	s = strings.ReplaceAll(s+" ", " STATION ", " ")
 	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
 }

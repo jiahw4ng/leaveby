@@ -418,7 +418,7 @@ Use case ends.
 **MSS:**
 
 1. User provides the place as a place name, postal code, address or Telegram location.
-2. LB looks up matching places.
+2. LB looks up matching places and ranks them.
 3. LB finds exactly one match, shows it and requests confirmation.
 4. User confirms.
 5. LB records the place's coordinates, address and postal code.
@@ -427,8 +427,8 @@ Use case ends.
 
 **Extensions:**
 
-- 2a. LB finds no matching place (text input only).
-  - 2a1. LB requests the User to check the spelling, or to provide a postal code or Telegram location instead.
+- 2a. LB finds no matching place, even after removing "blk" and spelling out "NUS" (text input only).
+  - 2a1. LB requests the full name, a building or street name, a nearby MRT station, a postal code or a Telegram location instead.
   - Use case resumes from step 1.
 - 2b. LB finds 2 to 5 matching places after removing duplicates that share the same location (text input only).
   - 2b1. LB shows the places as buttons, with a "None of these" option.
@@ -438,8 +438,13 @@ Use case ends.
   - 2b2a1. LB requests another place name, postal code, address or Telegram location.
   - Use case resumes from step 1.
 - 2c. LB finds more than 5 matching places after removing duplicates (text input only).
-  - 2c1. LB requests the User to add a block number, street name or postal code.
-  - Use case resumes from step 1.
+  - 2c1. LB shows the 5 best places as buttons, with a "None of these" option, and invites the User to send a fuller name, a street name or a postal code.
+  - 2c2. User selects a place.
+  - Use case resumes from step 5.
+- 2c2a. User sends more detail instead.
+  - Use case resumes from step 2.
+- 2c2b. User selects "None of these".
+  - Use case resumes from step 2b2a1.
 - 2d. User provided a Telegram location.
   - 2d1. LB keeps the shared coordinates and labels them with the nearest address, or "Shared location" if no address is found.
   - Use case resumes from step 3.
@@ -458,10 +463,12 @@ flowchart TD
     L -->|yes| RG[LB keeps the pin, labels it with nearest address or Shared location] --> SH
     L -->|no| B[LB searches and removes duplicates]
     B --> N{How many matches?}
-    N -->|none| Z[LB asks to check spelling, or send postal code or location] --> A
-    N -->|more than 5| NR[LB asks to add block number, street or postal code] --> A
+    N -->|none| Z[LB asks for full name, street, nearby MRT, postal code or location] --> A
+    N -->|more than 5| NR[LB shows the best 5 as buttons plus None of these, and invites more detail]
+    NR --> PK
     N -->|2 to 5| DD[LB shows them as buttons plus None of these]
     DD --> PK{User picks a place?}
+    PK -->|sends more detail| A
     PK -->|None of these| P2[LB asks for another place or location] --> A
     PK -->|picks one| REC
     N -->|one| SH[LB shows the place and asks to confirm]

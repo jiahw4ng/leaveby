@@ -47,22 +47,22 @@ func labelPin(ctx context.Context, om *onemap.Client, ll core.LatLng) core.Place
 // searchPlace takes the top candidate for search text, listing the others
 // when the match is ambiguous.
 func searchPlace(ctx context.Context, om *onemap.Client, text string) (core.Place, error) {
-	matches, found, err := om.Search(ctx, text)
+	m, err := core.FindPlaces(ctx, om, text)
 	if err != nil {
 		return core.Place{}, err
 	}
-	cands, exact := core.NarrowPlaces(text, matches)
+	cands := m.Candidates
 	if len(cands) == 0 {
 		return core.Place{}, fmt.Errorf("no match for %q", text)
 	}
-	if !exact && len(cands) > 1 {
-		warnAmbiguous(text, cands, found)
+	if !m.Exact && len(cands) > 1 {
+		warnAmbiguous(text, cands)
 	}
 	return cands[0], nil
 }
 
-func warnAmbiguous(text string, cands []core.Place, found int) {
-	fmt.Fprintf(os.Stderr, "note: %q has %d candidates (from %d OneMap matches), using the first; be more specific to pick another:\n", text, len(cands), found)
+func warnAmbiguous(text string, cands []core.Place) {
+	fmt.Fprintf(os.Stderr, "note: %q has %d candidates, using the first; be more specific to pick another:\n", text, len(cands))
 	for _, c := range cands[:min(len(cands), maxCandidatesShown)] {
 		fmt.Fprintf(os.Stderr, "      %s\n", c.Name)
 	}
