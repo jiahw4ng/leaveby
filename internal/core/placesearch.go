@@ -26,9 +26,21 @@ type PlaceMatches struct {
 	More bool
 }
 
-// FindPlaces searches for a place and narrows the matches. A query that finds
-// nothing is tried once more, spelled the way OneMap lists places.
-func FindPlaces(ctx context.Context, s PlaceSearcher, query string) (PlaceMatches, error) {
+// StationLookup returns the full name of the MRT or LRT station a query names,
+// "Jurong East MRT" for "jurong east"; ok is false if it names none.
+// transitdata.Data.StationNamed is one.
+type StationLookup func(query string) (fullName string, ok bool)
+
+// FindPlaces searches for a place and narrows the matches. It searches again
+// in two cases:
+//
+//   - A query that finds nothing is respelled the way OneMap lists places.
+//   - A query that names a station, when the station is not among the
+//     matches, is also searched by the station's full name: "jurong east"
+//     has 83 matches, and the station is not on the pages read.
+//
+// A nil stations skips the second.
+func FindPlaces(ctx context.Context, s PlaceSearcher, stations StationLookup, query string) (PlaceMatches, error) {
 	matches, found, err := s.Search(ctx, query)
 	if err != nil {
 		return PlaceMatches{}, err
@@ -39,8 +51,35 @@ func FindPlaces(ctx context.Context, s PlaceSearcher, query string) (PlaceMatche
 			return PlaceMatches{}, err
 		}
 	}
+	more := found > len(matches)
+	matches = append(matches, missingStation(ctx, s, stations, query, matches)...)
 	cands, exact := NarrowPlaces(query, matches)
-	return PlaceMatches{Candidates: cands, Exact: exact, More: found > len(matches)}, nil
+	return PlaceMatches{Candidates: cands, Exact: exact, More: more}, nil
+}
+
+// missingStation searches for the station the query names, unless it is
+// already a match. The station is a bonus: if its search fails, the matches
+// there are still answer the query.
+func missingStation(ctx context.Context, s PlaceSearcher, stations StationLookup, query string, matches []Place) []Place {
+	if stations == nil {
+		return nil
+	}
+	fullName, ok := stations(query)
+	if !ok || slices.ContainsFunc(matches, func(p Place) bool { return isStationNamed(query, p) }) {
+		return nil
+	}
+	found, _, err := s.Search(ctx, fullName)
+	if err != nil {
+		return nil
+	}
+	return found
+}
+
+// isStationNamed reports whether p is a station the query names, with or
+// without "MRT" or "LRT".
+func isStationNamed(query string, p Place) bool {
+	rank := rankPlace(query, p)
+	return isRailStation(p.Name) && (rank == rankExact || rank == rankNamedStation)
 }
 
 var (

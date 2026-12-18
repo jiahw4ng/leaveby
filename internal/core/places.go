@@ -18,6 +18,8 @@ const (
 	// (Serangoon's CC13 and NE12 are about 120 m apart, and its general
 	// entry 300 m from NE12).
 	sameStationM = 600
+	// maxSameName is how many candidates with one name stay near the top.
+	maxSameName = 2
 )
 
 // NarrowPlaces turns OneMap's raw, fuzzy search matches into the candidates
@@ -38,6 +40,9 @@ const (
 //  4. Matches within 20 m of an earlier one are dropped. Step 2 comes first so
 //     that this never drops the place the user named: WOODLANDS CHECKPOINT is
 //     15 m from its BLK C, which OneMap lists earlier.
+//  5. From the third on, candidates sharing a name move to the end. A name can
+//     belong to a whole estate: "East Coast Park" is first of all a dozen
+//     houses in Siglap, which would hide the park.
 //
 // exact is true when exactly one candidate equals the query that way, e.g.
 // "Punggol MRT" for PUNGGOL MRT STATION (NE17), so UC07 can confirm it alone.
@@ -48,7 +53,7 @@ func NarrowPlaces(query string, matches []Place) (cands []Place, exact bool) {
 	matches = sortByRank(query, matches)
 	cands = lo.Map(mergeSamePlaces(matches), func(c *candidate, _ int) Place { return c.place() })
 	ranks := lo.CountValuesBy(cands, func(p Place) int { return rankPlace(query, p) })
-	return cands, ranks[rankExact] == 1 && ranks[rankNamedStation] == 0
+	return repeatedNamesLast(cands), ranks[rankExact] == 1 && ranks[rankNamedStation] == 0
 }
 
 // candidate is a match being merged with the matches that denote the same
@@ -139,4 +144,14 @@ func mergeSamePlaces(matches []Place) []*candidate {
 		cands = append(cands, c)
 	}
 	return cands
+}
+
+// repeatedNamesLast is step 5.
+func repeatedNamesLast(cands []Place) []Place {
+	seen := map[string]int{}
+	first, repeats := lo.FilterReject(cands, func(p Place, _ int) bool {
+		seen[p.Name]++
+		return seen[p.Name] <= maxSameName
+	})
+	return append(first, repeats...)
 }

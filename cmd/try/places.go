@@ -15,11 +15,11 @@ import (
 const maxCandidatesShown = 5
 
 // resolve turns "lat,lng" or search text into a place.
-func resolve(ctx context.Context, om *onemap.Client, s string) (core.Place, error) {
+func resolve(ctx context.Context, om *onemap.Client, stations core.StationLookup, s string) (core.Place, error) {
 	if ll, ok := parseLatLng(s); ok {
 		return labelPin(ctx, om, ll), nil
 	}
-	return searchPlace(ctx, om, s)
+	return searchPlace(ctx, om, stations, s)
 }
 
 // parseLatLng reads "lat,lng"; ok is false for anything else.
@@ -46,8 +46,8 @@ func labelPin(ctx context.Context, om *onemap.Client, ll core.LatLng) core.Place
 
 // searchPlace takes the top candidate for search text, listing the others
 // when the match is ambiguous.
-func searchPlace(ctx context.Context, om *onemap.Client, text string) (core.Place, error) {
-	m, err := core.FindPlaces(ctx, om, text)
+func searchPlace(ctx context.Context, om *onemap.Client, stations core.StationLookup, text string) (core.Place, error) {
+	m, err := core.FindPlaces(ctx, om, stations, text)
 	if err != nil {
 		return core.Place{}, err
 	}

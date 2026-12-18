@@ -51,12 +51,14 @@ func Menu() []MenuItem {
 // TelegramBot handles updates. Its fields are set once at start-up; it is safe for
 // concurrent use, and serialises the updates of each user.
 type TelegramBot struct {
-	Store   Store
-	Sender  Sender
-	Places  Places
-	Planner core.Planner // its Clock is the bot's clock too
-	Fares   Fares
-	Log     *slog.Logger // nil means slog.Default()
+	Store  Store
+	Sender Sender
+	Places Places
+	// Stations knows the stations a place search can name; nil for none.
+	Stations core.StationLookup
+	Planner  core.Planner // its Clock is the bot's clock too
+	Fares    Fares
+	Log      *slog.Logger // nil means slog.Default()
 
 	locks sync.Map // Telegram user ID -> *sync.Mutex
 }

@@ -22,10 +22,11 @@ const (
 
 // services are the clients and data one run uses.
 type services struct {
-	oneMap *onemap.Client
-	google *google.Client
-	router core.Router // Google, with LTA codes added and cross-border routes dropped
-	fares  *fares.Calculator
+	oneMap   *onemap.Client
+	stations core.StationLookup
+	google   *google.Client
+	router   core.Router // Google, with LTA codes added and cross-border routes dropped
+	fares    *fares.Calculator
 }
 
 func connect(ctx context.Context, cfg config) (*services, error) {
@@ -49,7 +50,7 @@ func connect(ctx context.Context, cfg config) (*services, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &services{oneMap: om, google: gc, router: transitdata.Router(gc, lta), fares: fc}, nil
+	return &services{oneMap: om, stations: lta.StationNamed, google: gc, router: transitdata.Router(gc, lta), fares: fc}, nil
 }
 
 func (s *services) close() { _ = s.google.Close() }

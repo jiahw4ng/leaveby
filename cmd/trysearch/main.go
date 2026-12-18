@@ -18,6 +18,7 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 	"github.com/jiahw4ng/leaveby/internal/dotenv"
 	"github.com/jiahw4ng/leaveby/internal/onemap"
+	"github.com/jiahw4ng/leaveby/internal/transitdata"
 )
 
 // maxCandidates mirrors the bot's limit of the same name in
@@ -47,9 +48,13 @@ func run() error {
 	if email == "" || password == "" {
 		return errors.New("ONEMAP_EMAIL and ONEMAP_PASSWORD must be set")
 	}
+	lta, err := transitdata.Load()
+	if err != nil {
+		return err
+	}
 	om := onemap.New(email, password, nil)
 	for _, query := range flag.Args() {
-		if err := show(context.Background(), om, query); err != nil {
+		if err := show(context.Background(), om, lta.StationNamed, query); err != nil {
 			return fmt.Errorf("%q: %w", query, err)
 		}
 	}
@@ -70,9 +75,9 @@ func (s printingSearcher) Search(ctx context.Context, query string) ([]core.Plac
 
 // show prints one search's raw matches, the candidates left after narrowing,
 // and the bot's reply.
-func show(ctx context.Context, om *onemap.Client, query string) error {
+func show(ctx context.Context, om *onemap.Client, stations core.StationLookup, query string) error {
 	fmt.Printf("=== %q\n", query)
-	m, err := core.FindPlaces(ctx, printingSearcher{om}, query)
+	m, err := core.FindPlaces(ctx, printingSearcher{om}, stations, query)
 	if err != nil {
 		return err
 	}

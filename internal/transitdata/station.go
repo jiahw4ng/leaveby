@@ -103,6 +103,23 @@ func (d *Data) between(from, to station) []core.Stop {
 	return lo.Map(via, func(s station, _ int) core.Stop { return core.Stop{Code: s.code, Name: s.name} })
 }
 
+// StationNamed returns the full name of the station a place search names,
+// "Jurong East MRT" for "jurong east"; ok is false if it names none. A name
+// that is both an MRT and an LRT station, such as Punggol, gives the MRT. It
+// is a core.StationLookup.
+func (d *Data) StationNamed(query string) (fullName string, ok bool) {
+	named := d.stations[normaliseStation(query)]
+	if len(named) == 0 {
+		return "", false
+	}
+	for _, s := range named {
+		if slices.Contains(mrtPrefixes, s.prefix) {
+			return s.name + " MRT", true
+		}
+	}
+	return named[0].name + " LRT", true
+}
+
 // normaliseStation lowercases a station name and drops what routers add to
 // it: "Serangoon", "SERANGOON MRT STATION" and "Serangoon Station" are the
 // same.

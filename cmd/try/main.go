@@ -40,11 +40,11 @@ func run() error {
 	}
 	defer svc.close()
 
-	from, err := resolve(ctx, svc.oneMap, cfg.from)
+	from, err := resolve(ctx, svc.oneMap, svc.stations, cfg.from)
 	if err != nil {
 		return fmt.Errorf("-from: %w", err)
 	}
-	to, err := resolve(ctx, svc.oneMap, cfg.to)
+	to, err := resolve(ctx, svc.oneMap, svc.stations, cfg.to)
 	if err != nil {
 		return fmt.Errorf("-to: %w", err)
 	}

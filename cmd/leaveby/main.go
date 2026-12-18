@@ -160,11 +160,12 @@ func run() error {
 		// tg is passed in as the Sender.
 		// The bot doesn't know it's talking to Telegram;
 		// it only knows "something that can Send, Edit or RemoveButtons"
-		Sender:  tg,
-		Places:  onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),
-		Planner: planner,
-		Fares:   fc,
-		Log:     log,
+		Sender:   tg,
+		Places:   onemap.New(cfg.oneMapEmail, cfg.oneMapPassword, st),
+		Stations: codes.StationNamed,
+		Planner:  planner,
+		Fares:    fc,
+		Log:      log,
 	}
 	if err := tg.SetCommands(ctx); err != nil {
 		log.Warn("set command menu", "err", err)

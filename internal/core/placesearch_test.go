@@ -33,7 +33,7 @@ func TestFindPlaces_RespellsAQueryThatFindsNothing(t *testing.T) {
 		"NUS business":               "national university of singapore business",
 	} {
 		s := &fakeSearch{places: map[string][]core.Place{respelled: {pl("FOUND", 1.3, 103.8)}}}
-		got, err := core.FindPlaces(context.Background(), s, query)
+		got, err := core.FindPlaces(context.Background(), s, nil, query)
 		require.NoError(t, err)
 		require.Equal(t, []string{query, respelled}, s.queries)
 		require.Equal(t, []string{"FOUND"}, names(got.Candidates))
@@ -43,7 +43,7 @@ func TestFindPlaces_RespellsAQueryThatFindsNothing(t *testing.T) {
 func TestFindPlaces_SearchesOnceWhenNothingToRespell(t *testing.T) {
 	for _, query := range []string{"nowhere", "sinus clinic", "blk a woodlands"} {
 		s := &fakeSearch{}
-		got, err := core.FindPlaces(context.Background(), s, query)
+		got, err := core.FindPlaces(context.Background(), s, nil, query)
 		require.NoError(t, err)
 		require.Empty(t, got.Candidates)
 		require.Equal(t, []string{query}, s.queries)
@@ -52,7 +52,7 @@ func TestFindPlaces_SearchesOnceWhenNothingToRespell(t *testing.T) {
 
 func TestFindPlaces_KeepsAQueryThatFindsSomething(t *testing.T) {
 	s := &fakeSearch{places: map[string][]core.Place{"nus computing": {pl("NUS SCH OF COMPUTING", 1.294811, 103.774012)}}, found: 30}
-	got, err := core.FindPlaces(context.Background(), s, "nus computing")
+	got, err := core.FindPlaces(context.Background(), s, nil, "nus computing")
 	require.NoError(t, err)
 	require.Equal(t, []string{"nus computing"}, s.queries)
 	require.True(t, got.More)
@@ -60,7 +60,7 @@ func TestFindPlaces_KeepsAQueryThatFindsSomething(t *testing.T) {
 
 func TestFindPlaces_Error(t *testing.T) {
 	s := &fakeSearch{err: errors.New("onemap down")}
-	_, err := core.FindPlaces(context.Background(), s, "blk 1")
+	_, err := core.FindPlaces(context.Background(), s, nil, "blk 1")
 	require.Error(t, err)
 	require.Len(t, s.queries, 1)
 }
@@ -118,4 +118,42 @@ func TestNarrowPlaces_InitialsBeforeLongerNames(t *testing.T) {
 		pl("NANYANG TECHNOLOGICAL UNIVERSITY", 1.352949, 103.689224),
 	})
 	require.Equal(t, "NANYANG TECHNOLOGICAL UNIVERSITY", got[0].Name)
+}
+
+// jurongEast is a StationLookup that knows one station.
+func jurongEast(query string) (string, bool) { return "Jurong East MRT", query == "jurong east" }
+
+func TestFindPlaces_AddsTheStationNamed(t *testing.T) {
+	mall := pl("JURONG EAST MALL", 1.34, 103.73)
+	station := pl("JURONG EAST MRT STATION (JE5)", 1.333752, 103.741639)
+
+	s := &fakeSearch{places: map[string][]core.Place{"jurong east": {mall}, "Jurong East MRT": {station}}}
+	got, err := core.FindPlaces(context.Background(), s, jurongEast, "jurong east")
+	require.NoError(t, err)
+	require.Equal(t, []string{station.Name, mall.Name}, names(got.Candidates))
+	require.False(t, got.More)
+
+	// Already a match: no second search.
+	s = &fakeSearch{places: map[string][]core.Place{"jurong east": {mall, station}}}
+	got, err = core.FindPlaces(context.Background(), s, jurongEast, "jurong east")
+	require.NoError(t, err)
+	require.Equal(t, []string{"jurong east"}, s.queries)
+	require.Equal(t, []string{station.Name, mall.Name}, names(got.Candidates))
+
+	// Not a station's name: no second search.
+	s = &fakeSearch{places: map[string][]core.Place{"jurong east mall": {mall}}}
+	_, err = core.FindPlaces(context.Background(), s, jurongEast, "jurong east mall")
+	require.NoError(t, err)
+	require.Equal(t, []string{"jurong east mall"}, s.queries)
+}
+
+func TestNarrowPlaces_ManyPlacesWithOneName(t *testing.T) {
+	got, exact := core.NarrowPlaces("holland village", []core.Place{
+		pl("HOLLAND VILLAGE", 1.310213, 103.795010),
+		pl("HOLLAND VILLAGE", 1.311466, 103.795523),
+		pl("HOLLAND VILLAGE", 1.311568, 103.794965),
+		pl("HOLLAND VILLAGE MRT STATION (CC21)", 1.312240, 103.796399),
+	})
+	require.False(t, exact)
+	require.Equal(t, []string{"HOLLAND VILLAGE", "HOLLAND VILLAGE", "HOLLAND VILLAGE MRT STATION (CC21)", "HOLLAND VILLAGE"}, names(got))
 }

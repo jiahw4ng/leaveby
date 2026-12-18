@@ -82,7 +82,7 @@ func (s *session) placeInput(ctx context.Context, text string, loc *core.LatLng)
 	if text == "" {
 		return s.send(ctx, Message{Text: textSendPlace})
 	}
-	m, err := core.FindPlaces(ctx, s.b.Places, text)
+	m, err := core.FindPlaces(ctx, s.b.Places, s.b.Stations, text)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "place search", "user", s.user.TelegramID, "err", err)
 		return s.send(ctx, Message{Text: textSearchDown})
