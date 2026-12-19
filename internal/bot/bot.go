@@ -5,7 +5,9 @@
 //
 // The files: bot.go dispatches updates, place.go resolves places (UC07,
 // UC08), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
-// time picker, and format.go writes the messages.
+// time picker, trip.go sets a trip's alert (UC02) and shows or cancels the
+// trip (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
+// trip's messages (UC03), and format.go writes the rest.
 package bot
 
 import (
@@ -33,6 +35,7 @@ type command struct {
 var commands = []command{
 	{"start", "Welcome", (*session).start},
 	{"plan", "Find the latest time to leave", (*session).startPlan},
+	{"trip", "See or cancel your scheduled trip", (*session).showTrip},
 	{"home", "Change your home", (*session).startHome},
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
 	{"cancel", "Stop what you are doing", (*session).cancel},
@@ -206,9 +209,14 @@ func (s *session) start(ctx context.Context) error {
 	return s.startHome(ctx)
 }
 
-// button handles a tap. Taps on anything but the current prompt are stale:
-// their buttons are removed and the user is told.
+// button handles a tap. A trip's buttons work while the trip is scheduled.
+// Otherwise, taps on anything but the current prompt are stale: their
+// buttons are removed and the user is told.
 func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
+	if value, ok := strings.CutPrefix(tap.Data, cbTrip+":"); ok {
+		s.tap.id = tap.MessageID
+		return s.tripButton(ctx, value)
+	}
 	if s.conv.Flow == "" || tap.MessageID != s.conv.PromptID {
 		s.removeButtons(ctx, tap.MessageID)
 		return textExpired, nil

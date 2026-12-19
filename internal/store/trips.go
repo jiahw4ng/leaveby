@@ -16,15 +16,15 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/store/storedb"
 )
 
-// ScheduledTrip returns the user's scheduled trip; ok is false if there is
-// none. Times are in SGT.
-func (s *Store) ScheduledTrip(ctx context.Context, telegramID int64) (bot.Trip, bool, error) {
-	r, err := s.q.GetScheduledTrip(ctx, telegramID)
+// CurrentTrip returns the user's scheduled trip, or if there is none the last
+// one to pass its latest departure (see bot.Store). Times are in SGT.
+func (s *Store) CurrentTrip(ctx context.Context, telegramID int64) (bot.Trip, bool, error) {
+	r, err := s.q.GetCurrentTrip(ctx, telegramID)
 	if isNoRows(err) {
 		return bot.Trip{}, false, nil
 	}
 	if err != nil {
-		return bot.Trip{}, false, fmt.Errorf("store: load scheduled trip: %w", err)
+		return bot.Trip{}, false, fmt.Errorf("store: load current trip: %w", err)
 	}
 	return bot.Trip{
 		ID:       r.ID,
@@ -100,6 +100,17 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 		return 0, fmt.Errorf("store: schedule trip: %w", err)
 	}
 	return id, nil
+}
+
+// CancelTrip cancels the user's trip tripID; ok is false if it is not
+// scheduled or not theirs. Its job finds it cancelled on its next run and
+// ends.
+func (s *Store) CancelTrip(ctx context.Context, telegramID, tripID int64) (bool, error) {
+	n, err := s.q.CancelTrip(ctx, storedb.CancelTripParams{TripID: tripID, TelegramUserID: telegramID})
+	if err != nil {
+		return false, fmt.Errorf("store: cancel trip %d: %w", tripID, err)
+	}
+	return n > 0, nil
 }
 
 // moveAlert moves the unsent alert of the user's scheduled trip, if any, to

@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
 
@@ -16,13 +18,11 @@ func (s *session) setAlert(ctx context.Context) error {
 		s.end()
 		return s.send(ctx, Message{Text: textDeparturePassed})
 	}
-	old, ok, err := s.b.Store.ScheduledTrip(ctx, s.user.TelegramID)
+	old, ok, err := s.activeTrip(ctx)
 	if err != nil {
 		return err
 	}
-	// A trip whose latest departure has passed is over, though nothing has
-	// marked it expired yet: saving the new one closes it.
-	if ok && old.Plan.LatestDeparture.After(s.now()) {
+	if ok {
 		s.conv.Step = stepReplaceTrip
 		return s.prompt(ctx, Message{Text: replaceTripText(old, s.now()), Buttons: yesNo()})
 	}
@@ -38,7 +38,7 @@ func (s *session) replaceTripButton(ctx context.Context, key string) (bool, erro
 		}
 		return true, s.confirmAlert(ctx)
 	case cbNo:
-		old, _, err := s.b.Store.ScheduledTrip(ctx, s.user.TelegramID)
+		old, _, err := s.b.Store.CurrentTrip(ctx, s.user.TelegramID)
 		if err != nil {
 			return true, err
 		}
@@ -106,4 +106,85 @@ func (s *session) newTrip() Trip {
 		Plan:     plan,
 		AlertAt:  plan.LatestDeparture.Add(-s.user.Lead()),
 	}
+}
+
+// activeTrip is the user's scheduled trip, if its latest departure is still
+// to come. One whose departure has passed is over, though its job may not
+// have marked it expired yet; saving a new trip closes it.
+func (s *session) activeTrip(ctx context.Context) (Trip, bool, error) {
+	t, ok, err := s.b.Store.CurrentTrip(ctx, s.user.TelegramID)
+	if err != nil || !ok || !t.Plan.LatestDeparture.After(s.now()) {
+		return Trip{}, false, err
+	}
+	return t, true, nil
+}
+
+// showTrip is /trip (UC09). It shows the scheduled trip, and after its latest
+// departure still shows it until the arrival time, without the cancel
+// button, for a user on the way. The trip is shown at once from what is
+// stored, then its route step by step, which must be asked of the router
+// again (design: Storing trips). If that fails, the first message stands.
+func (s *session) showTrip(ctx context.Context) error {
+	s.end()
+	t, ok, err := s.b.Store.CurrentTrip(ctx, s.user.TelegramID)
+	if err != nil {
+		return err
+	}
+	if !ok || !t.ArriveBy.After(s.now()) {
+		return s.send(ctx, Message{Text: textNoTrip})
+	}
+	var buttons [][]Button
+	if t.Plan.LatestDeparture.After(s.now()) {
+		buttons = [][]Button{{{Text: "❌ Cancel trip", Data: tripData(t.ID, cbTripCancel)}}}
+	}
+	text := tripText(t, s.now())
+	id, err := s.say(ctx, Message{Text: text, Buttons: buttons})
+	if err != nil {
+		return err
+	}
+
+	it, ok, err := s.b.Planner.TripRun(ctx, t.From.LatLng, t.To.LatLng, t.ArriveBy, t.Plan, s.user.Prefs)
+	if err != nil {
+		s.b.log().WarnContext(ctx, "trip route", "user", s.user.TelegramID, "trip", t.ID, "err", err)
+	}
+	if err != nil || !ok {
+		return nil
+	}
+	fromHome := s.user.Home != nil && t.From.LatLng == s.user.Home.LatLng
+	m := Message{Text: text + "\n\n" + tripLegsText(t, it, fromHome), Buttons: buttons}
+	if err := s.b.Sender.Edit(ctx, s.chat, id, m); err != nil {
+		s.b.log().WarnContext(ctx, "edit message", "user", s.user.TelegramID, "err", err)
+	}
+	return nil
+}
+
+// tripData is the callback data of a trip's button.
+func tripData(tripID int64, action string) string {
+	return cbTrip + ":" + strconv.FormatInt(tripID, 10) + ":" + action
+}
+
+// tripButton handles a trip's button, whose data after "trip:" is value. It
+// leaves any flow the user is in as it is. A trip that is over, replaced or
+// not the user's loses its buttons.
+func (s *session) tripButton(ctx context.Context, value string) (notice string, err error) {
+	idText, action, _ := strings.Cut(value, ":")
+	id, parseErr := strconv.ParseInt(idText, 10, 64)
+	t, ok, err := s.activeTrip(ctx)
+	if err != nil {
+		return "", err
+	}
+	if parseErr != nil || action != cbTripCancel || !ok || t.ID != id {
+		s.removeButtons(ctx, s.tap.id)
+		return textTripOver, nil
+	}
+	// Its job may have ended the trip since.
+	if ok, err = s.b.Store.CancelTrip(ctx, s.user.TelegramID, id); err != nil {
+		return "", err
+	}
+	if !ok {
+		s.removeButtons(ctx, s.tap.id)
+		return textTripOver, nil
+	}
+	s.b.log().InfoContext(ctx, "trip cancelled", "user", s.user.TelegramID, "trip", id)
+	return "", s.send(ctx, Message{Text: tripCancelledText(t, s.now())})
 }

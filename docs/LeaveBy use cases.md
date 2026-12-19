@@ -24,7 +24,7 @@ Nine use cases cover LeaveBy (LB): finding the latest departure, setting and rec
 - UC05: the warning when new preferences leave the scheduled trip without an on-time route (4a).
 - UC06: all of it, as a future idea.
 - UC08: recalculating a scheduled trip that starts from home when home changes (6a).
-- UC09: all of it.
+- UC09: the "Missed it" button (2c).
 
 ## UC01 Find latest departure
 
@@ -584,18 +584,24 @@ flowchart TD
 **MSS:**
 
 1. User chooses to view their scheduled trip.
-2. LB shows the destination, arrival time, route, latest departure time, safe departure time and alert time, with "Cancel trip" and "Missed it" buttons.
+2. LB shows the destination, arrival time, route, latest departure time, safe departure time and alert time, with "Cancel trip" and "Missed it" buttons. If the routing service still offers the route, LB adds it step by step.
 
 Use case ends.
 
 **Extensions:**
 
-- 2a. User has no scheduled trip.
+- 2a. User has no scheduled trip, and none under way (2d).
   - 2a1. LB says so and suggests planning one (UC01).
   - Use case ends.
 - 2b. User taps "Cancel trip".
   - 2b1. LB stops alerts and rechecks, and removes the trip.
   - Use case ends.
+- 2b1a. The trip is over or has been replaced since LB showed it.
+  - 2b1a1. LB says the trip is no longer scheduled and removes the button. Any newer trip is kept.
+  - Use case ends.
 - 2c. User taps "Missed it".
   - 2c1. LB stops rechecking and performs UC04 View Missed-Departure Fallback.
+  - Use case ends.
+- 2d. The trip's latest departure has passed, but its arrival time has not, and no newer trip is scheduled.
+  - 2d1. LB shows the destination, arrival time, latest departure time and route, for a User on the way, without the buttons. A trip that ended with a fallback message (UC03 \*d) is not shown.
   - Use case ends.

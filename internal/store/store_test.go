@@ -266,7 +266,7 @@ func TestTrips(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 
-	_, ok, err := s.ScheduledTrip(ctx, 5)
+	_, ok, err := s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	assert.False(t, ok)
 	_, err = s.ScheduleTrip(ctx, 5, bot.Trip{From: bartley, To: oasis})
@@ -290,7 +290,7 @@ func TestTrips(t *testing.T) {
 	}
 	id, err := s.ScheduleTrip(ctx, 5, trip)
 	require.NoError(t, err)
-	got, ok, err := s.ScheduledTrip(ctx, 5)
+	got, ok, err := s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	require.True(t, ok)
 	trip.ID = id
@@ -305,7 +305,7 @@ func TestTrips(t *testing.T) {
 	}
 	id2, err := s.ScheduleTrip(ctx, 5, other)
 	require.NoError(t, err)
-	got, _, err = s.ScheduledTrip(ctx, 5)
+	got, _, err = s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	other.ID, other.Plan.RailStations = id2, []string{}
 	assert.Equal(t, other, got)

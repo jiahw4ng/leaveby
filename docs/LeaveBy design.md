@@ -446,13 +446,13 @@ Notes:
   - **`rail_stations`**: the LTA station codes the route boards, alights at or passes on MRT and LRT legs;
   - **the places**, through `origin_place_id` and `dest_place_id`. Their coordinates come from OneMap or the user's shared location, not Google, so the 30-day limit does not apply.
 
-  `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (`/trip`, the alert's leg summary), the bot plans the trip again from the places and `arrive_by`, about 2 Google requests, and shows the run whose route key matches. If none matches, it shows the stored times and route key's lines and services only. A full re-route replaces all of these values.
+  `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (`/trip`, the alert's leg summary), the bot asks Google again from the places and `arrive_by`, 1 request, and shows the run whose route key matches, the one leaving nearest the stored latest departure (`Planner.TripRun`). `/trip` first shows the stored times and the route key's lines and services, then edits the steps in; if no run matches or Google is down, the first message stands. After the latest departure `/trip` still shows the trip until `arrive_by`, so `TripRun` keeps runs that have left; Google still returns them (checked 19 Dec 2026). A full re-route replaces all of these values.
 - **conversations.data and route options:** the options shown by `/plan` are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
 - **api\_tokens:** one row per external API that issues expiring tokens; for now only OneMap, for reverse geocode. A restart reuses a stored token that is still valid instead of fetching a new one.
 
 ## Rechecks and alerts
 
-> **Built so far** (`internal/jobs`, `internal/lta`, `core.Rechecker`): everything in this section except the trip buttons (I'm on my way, Cancel trip, Missed it), which the bot does not offer yet. Two choices made while building it: the alert gives times only, no "in 5 min", since it is edited in place and a relative time would go stale between edits; and a new route found when the alert is due is sent as the alert, rather than as a second message.
+> **Built so far** (`internal/jobs`, `internal/lta`, `core.Rechecker`): everything in this section except the trip buttons (I'm on my way, Cancel trip, Missed it), which alerts do not carry yet. `/trip` offers Cancel trip, but not Missed it. Two choices made while building it: the alert gives times only, no "in 5 min", since it is edited in place and a relative time would go stale between edits; and a new route found when the alert is due is sent as the alert, rather than as a second message.
 
 Each scheduled trip has exactly one pending river job, `RecheckTrip{TripID}`. Each run rechecks the trip, sends any messages that are due, and schedules the next run. This one job type covers rechecks, the alert, the leave-now message and the fallback.
 
@@ -561,7 +561,7 @@ Every handler checks that the trip belongs to the user who tapped it.
 
 A button tap never sends a new message: whatever the bot says in answer is edited into the tapped message, and what one tap says in several steps (the answer, a notice such as "Home set", the next prompt) is joined into it. Only typed text, a shared location or a command sends a new message, so the chat grows by one message per thing the user types.
 
-Only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
+Trip buttons work for as long as their trip is scheduled, whatever the conversation is doing. Of the rest, only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
 
 ### Messages
 

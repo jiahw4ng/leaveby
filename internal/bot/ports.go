@@ -116,12 +116,18 @@ type Store interface {
 	// cutoff, and returns how many there were.
 	DeleteIdleConversations(ctx context.Context, cutoff time.Time) (int64, error)
 
-	// ScheduledTrip returns the user's scheduled trip; ok is false if there
-	// is none. Its latest departure may have passed.
-	ScheduledTrip(ctx context.Context, telegramID int64) (t Trip, ok bool, err error)
+	// CurrentTrip returns the user's scheduled trip, or if there is none the
+	// last one to pass its latest departure, which they may be on; ok is
+	// false if there is neither. Even its arrival time may have passed. A
+	// trip cancelled, or ended by a fallback message, does not count.
+	CurrentTrip(ctx context.Context, telegramID int64) (t Trip, ok bool, err error)
 	// ScheduleTrip saves t as the user's scheduled trip and returns its ID.
 	// Any trip already scheduled is closed in the same step (cancelled, or
 	// expired if its latest departure has passed), so a failed save keeps it
 	// (UC02 guarantees). The user must exist.
 	ScheduleTrip(ctx context.Context, telegramID int64, t Trip) (id int64, err error)
+	// CancelTrip cancels the user's trip tripID, which ends its alerts and
+	// rechecks. ok is false, and nothing changes, if it is not scheduled or
+	// not theirs.
+	CancelTrip(ctx context.Context, telegramID, tripID int64) (ok bool, err error)
 }

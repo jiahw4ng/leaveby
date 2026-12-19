@@ -1,7 +1,10 @@
--- Trips keep no itinerary (design: Storing trips). Scheduled trips are
+-- Trips keep no itinerary (design: Storing trips). A user's current trip is
 -- looked up by Telegram user ID, through users.
 
--- name: GetScheduledTrip :one
+-- GetCurrentTrip is the user's scheduled trip, or else the last one whose
+-- latest departure passed, which they may be on. A trip that ended with a
+-- fallback message is left out: its route no longer arrives on time.
+-- name: GetCurrentTrip :one
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
@@ -12,7 +15,9 @@ FROM trips t
 JOIN users u ON u.id = t.user_id
 JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
-WHERE u.telegram_user_id = $1 AND t.status = 'scheduled';
+WHERE u.telegram_user_id = $1 AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+ORDER BY (t.status = 'scheduled') DESC, t.id DESC
+LIMIT 1;
 
 -- CloseScheduledTrip ends the user's scheduled trip, if any, before a new
 -- one is saved: expired if its latest departure has passed, else cancelled.
@@ -20,6 +25,12 @@ WHERE u.telegram_user_id = $1 AND t.status = 'scheduled';
 UPDATE trips
 SET status = CASE WHEN latest_departure <= now() THEN 'expired' ELSE 'cancelled' END
 WHERE user_id = $1 AND status = 'scheduled';
+
+-- CancelTrip cancels a trip of the user that is still scheduled.
+-- name: CancelTrip :execrows
+UPDATE trips SET status = 'cancelled'
+WHERE trips.id = sqlc.arg(trip_id) AND status = 'scheduled'
+  AND user_id = (SELECT u.id FROM users u WHERE u.telegram_user_id = sqlc.arg(telegram_user_id));
 
 -- name: InsertTrip :one
 INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,

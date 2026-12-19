@@ -1,13 +1,60 @@
 package core_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
+	"github.com/jiahw4ng/leaveby/internal/core/coretest"
 )
+
+func TestTripRun(t *testing.T) {
+	r158, r146, rCC := bartleyOasis(t)
+	ctx := context.Background()
+	r := coretest.NewRouter(r158, r146, rCC)
+	pl := planner(r, at(t, "11:30"))
+	find := func(key, leave string, p core.Prefs) (core.Itinerary, bool, error) {
+		return pl.TripRun(ctx, home, dest, at(t, "13:00"), core.TripPlan{RouteKey: key, LatestDeparture: at(t, leave)}, p)
+	}
+
+	it, ok, err := find(r158.Key(), "12:14:32", core.DefaultPrefs())
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, at(t, "12:14:32"), it.Start)
+	assert.Len(t, r.Calls(), 1)
+
+	// Moved 4 min earlier by live times: still the 12:14:32 run, not the
+	// 12:01:32 one.
+	it, _, err = find(r158.Key(), "12:10:32", core.DefaultPrefs())
+	require.NoError(t, err)
+	assert.Equal(t, at(t, "12:14:32"), it.Start)
+
+	// The preferences now would exclude the route: it needs the bus and
+	// walks further.
+	p := core.DefaultPrefs()
+	p.BusOn, p.MaxWalkM = false, 200
+	_, ok, err = find(r158.Key(), "12:14:32", p)
+	require.NoError(t, err)
+	assert.True(t, ok)
+
+	_, ok, err = find("BUS:999:1>2", "12:14:32", core.DefaultPrefs())
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	pl = planner(r, at(t, "12:30"))
+	it, ok, err = find(r158.Key(), "12:14:32", core.DefaultPrefs())
+	require.NoError(t, err)
+	require.True(t, ok, "a run that has left")
+	assert.Equal(t, at(t, "12:14:32"), it.Start)
+
+	r.FailAll()
+	_, _, err = find(r158.Key(), "12:14:32", core.DefaultPrefs())
+	require.ErrorIs(t, err, core.ErrRoutingUnavailable)
+}
 
 func TestNewTripPlan(t *testing.T) {
 	day := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)

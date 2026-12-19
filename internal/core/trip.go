@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"time"
 
 	"github.com/samber/lo"
@@ -43,6 +44,35 @@ func NewTripPlan(it Itinerary, routeKey string, arriveBy, safe time.Time) TripPl
 	}
 	p.BoardDeadline = boardDeadline(it, arriveBy)
 	return p
+}
+
+// TripRun finds a saved trip's run again, to show the full route, which the
+// plan does not keep: the on-time run of its route leaving nearest its latest
+// departure, which rechecks may have moved off the timetable. It costs one
+// routing request. The user took this route whatever their preferences are
+// now, so they only add to the modes asked for, and no filter applies. The
+// run may have left: the user may be on it.
+//
+// ok is false if the router no longer offers the route. err is
+// ErrRoutingUnavailable if the request fails.
+func (pl Planner) TripRun(ctx context.Context, from, to LatLng, arriveBy time.Time, plan TripPlan, p Prefs) (it Itinerary, ok bool, err error) {
+	for _, l := range ParseRouteKey(plan.RouteKey) {
+		p.BusOn = p.BusOn || l.Mode == LegBus
+		p.MRTOn = p.MRTOn || l.Mode == LegMRT
+		p.LRTOn = p.LRTOn || l.Mode == LegLRT
+	}
+	its, err := pl.Router.Plan(ctx, newTrip(from, to, p).arriveBy(arriveBy))
+	if err != nil {
+		return Itinerary{}, false, routingUnavailable(err)
+	}
+	runs := lo.Filter(onTime(its, arriveBy), func(it Itinerary, _ int) bool {
+		return RouteKey(it) == plan.RouteKey
+	})
+	if len(runs) == 0 {
+		return Itinerary{}, false, nil
+	}
+	off := func(it Itinerary) time.Duration { return it.Start.Sub(plan.LatestDeparture).Abs() }
+	return lo.MinBy(runs, func(a, b Itinerary) bool { return off(a) < off(b) }), true, nil
 }
 
 // boardDeadline is the planned boarding of the first bus plus the slack after

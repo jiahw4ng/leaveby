@@ -21,6 +21,7 @@ const (
 	textWelcome = "Hi! I'm LeaveBy. I tell you the latest time you can leave and still arrive on time by bus, MRT or LRT."
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
 		"/plan – find the latest time to leave\n" +
+		"/trip – see or cancel your scheduled trip\n" +
 		"/home – change your home\n" +
 		"/prefs – change your route and alert settings\n" +
 		"/cancel – stop what you're doing"
@@ -47,6 +48,8 @@ const (
 	textDeparturePassed = "That departure has passed. Use /plan to plan again."
 	textReplacingTrip   = "OK, replacing your trip."
 	textNoAlert         = "OK, no alert set."
+	textNoTrip          = "You have no scheduled trip. Use /plan to plan one, then set an alert."
+	textTripOver        = "This trip is no longer scheduled."
 
 	textPrefsUnchanged = "OK, your preferences are unchanged."
 	textOneModeOn      = "At least one mode must stay on."
@@ -76,7 +79,7 @@ func placeBlock(p core.Place) string {
 
 func welcomeBackText(home core.Place) string {
 	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/home – change your home\n/prefs – change your settings"
+		"/plan – find the latest time to leave\n/trip – see or cancel your trip\n/home – change your home\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -477,7 +480,48 @@ func alertSetText(t Trip, it core.Itinerary, fromHome bool, now time.Time) strin
 	} else {
 		out += "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 	}
-	return out + "\n\n" + legsText(it, t.From, t.To, fromHome)
+	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nUse /trip to see or cancel it."
+}
+
+// tripText shows the user's trip from what is stored of it (UC09 2), and
+// once its latest departure has passed, without what no longer matters (2d).
+func tripText(t Trip, now time.Time) string {
+	p := t.Plan
+	out := "📅 <b>Your trip</b>\n"
+	left := !p.LatestDeparture.After(now)
+	if left {
+		out += fmt.Sprintf("🏁 Reach <b>%s</b> by <b>%s</b> %s\nLatest departure was %s",
+			placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), hhmm(p.LatestDeparture))
+	} else {
+		out += tripSummary(t, now)
+	}
+	out += "\n" + keyRides(p.RouteKey)
+	if line := firstRideText(p); line != "" {
+		out += "\n" + line
+	}
+	if left {
+		return out
+	}
+	if !p.SafeDeparture.IsZero() && p.SafeDeparture.After(now) {
+		out += fmt.Sprintf("\nTo be safe, leave <b>%s</b>", hhmm(p.SafeDeparture))
+	}
+	return out + fmt.Sprintf("\n🔔 Alert %s <b>%s</b>", lo.Ternary(t.AlertAt.After(now), "at", "was due at"), hhmm(t.AlertAt))
+}
+
+// tripLegsText is the trip's route step by step. Its times are the
+// timetable's, which it says if live rechecks have moved the trip off them.
+func tripLegsText(t Trip, it core.Itinerary, fromHome bool) string {
+	out := legsText(it, t.From, t.To, fromHome)
+	if hhmm(it.Start) != hhmm(t.Plan.LatestDeparture) {
+		out += "\n\n🗓 The steps show timetable times. The times above them are more up to date."
+	}
+	return out
+}
+
+// tripCancelledText replaces a cancelled trip's message (UC09 2b).
+func tripCancelledText(t Trip, now time.Time) string {
+	return fmt.Sprintf("❌ Trip to <b>%s</b> by %s %s cancelled. I won't message you about it.",
+		placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
 }
 
 // missedText is the route's UC04 section: the next option after the latest

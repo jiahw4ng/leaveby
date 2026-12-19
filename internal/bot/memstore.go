@@ -99,7 +99,7 @@ func (s *MemStore) DeleteIdleConversations(_ context.Context, cutoff time.Time) 
 	return n, nil
 }
 
-func (s *MemStore) ScheduledTrip(_ context.Context, telegramID int64) (Trip, bool, error) {
+func (s *MemStore) CurrentTrip(_ context.Context, telegramID int64) (Trip, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.trips[telegramID]
@@ -118,6 +118,16 @@ func (s *MemStore) ScheduleTrip(_ context.Context, telegramID int64, t Trip) (in
 	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
 	s.trips[telegramID] = t
 	return t.ID, nil
+}
+
+func (s *MemStore) CancelTrip(_ context.Context, telegramID, tripID int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.trips[telegramID]; !ok || t.ID != tripID {
+		return false, nil
+	}
+	delete(s.trips, telegramID)
+	return true, nil
 }
 
 // copyUser copies u's home, so callers never share it with the store.

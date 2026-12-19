@@ -10,6 +10,26 @@ import (
 	"time"
 )
 
+const cancelTrip = `-- name: CancelTrip :execrows
+UPDATE trips SET status = 'cancelled'
+WHERE trips.id = $1 AND status = 'scheduled'
+  AND user_id = (SELECT u.id FROM users u WHERE u.telegram_user_id = $2)
+`
+
+type CancelTripParams struct {
+	TripID         int64
+	TelegramUserID int64
+}
+
+// CancelTrip cancels a trip of the user that is still scheduled.
+func (q *Queries) CancelTrip(ctx context.Context, arg CancelTripParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelTrip, arg.TripID, arg.TelegramUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const closeScheduledTrip = `-- name: CloseScheduledTrip :exec
 UPDATE trips
 SET status = CASE WHEN latest_departure <= now() THEN 'expired' ELSE 'cancelled' END
@@ -34,7 +54,7 @@ func (q *Queries) ExpireTrip(ctx context.Context, id int64) error {
 	return err
 }
 
-const getScheduledTrip = `-- name: GetScheduledTrip :one
+const getCurrentTrip = `-- name: GetCurrentTrip :one
 
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
@@ -46,10 +66,12 @@ FROM trips t
 JOIN users u ON u.id = t.user_id
 JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
-WHERE u.telegram_user_id = $1 AND t.status = 'scheduled'
+WHERE u.telegram_user_id = $1 AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+ORDER BY (t.status = 'scheduled') DESC, t.id DESC
+LIMIT 1
 `
 
-type GetScheduledTripRow struct {
+type GetCurrentTripRow struct {
 	ID              int64
 	ArriveBy        time.Time
 	RouteKey        string
@@ -71,11 +93,14 @@ type GetScheduledTripRow struct {
 	ToPostalCode    *string
 }
 
-// Trips keep no itinerary (design: Storing trips). Scheduled trips are
+// Trips keep no itinerary (design: Storing trips). A user's current trip is
 // looked up by Telegram user ID, through users.
-func (q *Queries) GetScheduledTrip(ctx context.Context, telegramUserID int64) (GetScheduledTripRow, error) {
-	row := q.db.QueryRow(ctx, getScheduledTrip, telegramUserID)
-	var i GetScheduledTripRow
+// GetCurrentTrip is the user's scheduled trip, or else the last one whose
+// latest departure passed, which they may be on. A trip that ended with a
+// fallback message is left out: its route no longer arrives on time.
+func (q *Queries) GetCurrentTrip(ctx context.Context, telegramUserID int64) (GetCurrentTripRow, error) {
+	row := q.db.QueryRow(ctx, getCurrentTrip, telegramUserID)
+	var i GetCurrentTripRow
 	err := row.Scan(
 		&i.ID,
 		&i.ArriveBy,

@@ -115,4 +115,8 @@ const (
 	cbChangeTime = "when"  // change the arrival time, from the route options
 	cbAlert      = "alert" // set an alert for the chosen route (UC02)
 	cbPref       = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
+	// trip:<trip ID>:<action>. These belong to the trip, not the current
+	// flow, so they work for as long as the trip is scheduled (UC09).
+	cbTrip       = "trip"
+	cbTripCancel = "cancel"
 )

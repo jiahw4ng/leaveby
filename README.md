@@ -17,12 +17,13 @@ You can have one scheduled trip at a time.
 | Command | Use |
 | --- | --- |
 | `/plan` | Find the latest time to leave, and set an alert |
+| `/trip` | See your trip until its arrival time, or cancel it before you leave |
 | `/home` | Change your home, where trips start by default |
 | `/prefs` | Change transport modes, maximum walk, buffer, alert time and fare type |
 | `/cancel` | Stop what you are doing |
 
-Not built yet: viewing or cancelling a scheduled trip, and the "I'm on my way",
-"Cancel trip" and "Missed it" buttons on alerts. The
+Not built yet: the "I'm on my way", "Cancel trip" and "Missed it" buttons on
+alerts. The
 [use cases](<docs/LeaveBy use cases.md>) have the full list.
 
 ## Run it locally

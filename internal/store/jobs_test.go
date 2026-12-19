@@ -73,7 +73,7 @@ func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
 
 	u.LeadMin = 60
 	require.NoError(t, s.SaveUser(ctx, u))
-	got, _, err := s.ScheduledTrip(ctx, 5)
+	got, _, err := s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt), "the stored alert time")
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job`), "the same job")
@@ -83,7 +83,7 @@ func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
 	require.NoError(t, s.MarkAlertSent(ctx, id, 1, time.Now()))
 	u.LeadMin = 30
 	require.NoError(t, s.SaveUser(ctx, u))
-	got, _, err = s.ScheduledTrip(ctx, 5)
+	got, _, err = s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt))
 }
@@ -153,9 +153,60 @@ func TestTripForRecheck(t *testing.T) {
 
 	require.NoError(t, s.ExpireTrip(ctx, id))
 	assert.Equal(t, "expired", status(t, pool, id))
-	_, ok, err = s.ScheduledTrip(ctx, 5)
+	_, ok, err = s.CurrentTrip(ctx, 5)
 	require.NoError(t, err)
 	assert.False(t, ok)
+}
+
+func TestCancelTrip(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	_, id := scheduleTrip(t, s, time.Now().Add(time.Hour))
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(6, 60)))
+
+	ok, err := s.CancelTrip(ctx, 6, id)
+	require.NoError(t, err)
+	assert.False(t, ok, "another user's trip")
+	assert.Equal(t, "scheduled", status(t, pool, id))
+
+	ok, err = s.CancelTrip(ctx, 5, id)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "cancelled", status(t, pool, id))
+	_, ok, err = s.CurrentTrip(ctx, 5)
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	ok, err = s.CancelTrip(ctx, 5, id)
+	require.NoError(t, err)
+	assert.False(t, ok, "already cancelled")
+}
+
+func TestCurrentTrip(t *testing.T) {
+	ctx := context.Background()
+	s, _ := open(t)
+	current := func() int64 { // 0 for none
+		t.Helper()
+		got, _, err := s.CurrentTrip(ctx, 5)
+		require.NoError(t, err)
+		return got.ID
+	}
+	_, first := scheduleTrip(t, s, time.Now().Add(time.Hour))
+	require.NoError(t, s.ExpireTrip(ctx, first))
+	assert.Equal(t, first, current(), "its latest departure passed: under way")
+
+	_, second := scheduleTrip(t, s, time.Now().Add(2*time.Hour))
+	assert.Equal(t, second, current(), "a scheduled trip comes first")
+	require.NoError(t, s.ExpireTrip(ctx, second))
+	assert.Equal(t, second, current(), "then the newest")
+
+	_, third := scheduleTrip(t, s, time.Now().Add(3*time.Hour))
+	_, err := s.CancelTrip(ctx, 5, third)
+	require.NoError(t, err)
+	assert.Equal(t, second, current(), "not a cancelled one")
+
+	require.NoError(t, s.MarkFallbackSent(ctx, second, time.Now()))
+	assert.Equal(t, first, current(), "nor one given up on")
 }
 
 func TestExpireTrip_KeepsAnEndedTrip(t *testing.T) {
