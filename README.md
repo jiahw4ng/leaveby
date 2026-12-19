@@ -22,7 +22,8 @@ You can have one scheduled trip at a time.
 | `/cancel` | Stop what you are doing |
 
 Not built yet: viewing or cancelling a scheduled trip, and the "I'm on my way",
-"Cancel trip" and "Missed it" buttons on alerts.
+"Cancel trip" and "Missed it" buttons on alerts. The
+[use cases](<docs/LeaveBy use cases.md>) have the full list.
 
 ## Run it locally
 

@@ -1,22 +1,31 @@
 # LeaveBy use cases
 
-Dec 14, 2026 · @Wang Jia Hua · updated Dec 15, 2026
+Dec 14, 2026 · @Wang Jia Hua · updated Dec 19, 2026
 
 Nine use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home and viewing the scheduled trip.
 
 - **System:** LeaveBy (LB), which tells a commuter the latest time to leave by public transport and alerts them before it passes.
 - **Primary actor:** User, a commuter who uses LB through its Telegram bot. LB shows results and sends alerts as Telegram messages.
-- **Supporting systems:** routing service (OneMap), live transport data (LTA DataMall bus arrivals and train service alerts), fare tables (data.gov.sg), weather data (NEA) and shelter data (LTA covered linkways) for UC06 only, Telegram Bot API.
+- **Supporting systems:** routing service (Google Routes API), place search (OneMap), live transport data (LTA DataMall bus arrivals and train service alerts), fare tables (data.gov.sg), weather data (NEA) and shelter data (LTA covered linkways) for UC06 only, Telegram Bot API.
 
 **Route options:** the best route for each of leave latest, cheapest, least walking and fewest transfers. A route that is best on several counts is shown once, labelled with each.
 
-**Safe departure time:** the selected route's latest departure for an arrival time of the required arrival time minus the User's buffer (UC05).
+**Safe departure time:** the selected route's latest departure for an arrival time of the required arrival time minus the User's buffer (UC05). If that route has no such departure, LB uses another route's and says so.
 
 **Alert time:** the latest departure time minus the User's lead time (UC05).
 
 **One trip at a time:** a User has at most one scheduled trip. Setting an alert for a new trip replaces the existing one after the User confirms (UC02).
 
-**Public transport route:** a route with at least one bus, MRT or LRT leg whose total walking is within the User's maximum walking distance (UC05). A walk-only route counts only if it is within that distance; otherwise LB treats it as no route.
+**Public transport route:** a route with at least one bus, MRT or LRT leg whose total walking is within the User's maximum walking distance (UC05), or a longer distance the User has accepted for this search (UC01 extension 7d). A walk-only route counts only if it is within that distance; otherwise LB treats it as no route.
+
+**Not built yet:**
+
+- UC03: the "I'm on my way", "Cancel trip" and "Missed it" buttons (\*f-\*h).
+- UC03 \*j: a longer lead time does not make rechecks start sooner. If they have not started, the alert can come later than the new lead time asks for.
+- UC05: the warning when new preferences leave the scheduled trip without an on-time route (4a).
+- UC06: all of it, as a future idea.
+- UC08: recalculating a scheduled trip that starts from home when home changes (6a).
+- UC09: all of it.
 
 ## UC01 Find latest departure
 
@@ -60,8 +69,8 @@ Use case ends.
   - 6a2. User picks a new arrival time.
   - Steps 6a1-6a2 are repeated until the arrival time is in the future.
   - Use case resumes from step 7.
-- 7a. No public transport route arrives on time, even with all modes on.
-  - 7a1. LB shows the earliest possible arrival by public transport and suggests ride-hailing.
+- 7a. No public transport route arrives on time, even with all modes on and any walking distance.
+  - 7a1. LB shows the earliest possible arrival by public transport, if any, and suggests ride-hailing.
   - Use case ends.
 - 7b. No on-time route satisfies the User's mode filters, but one exists with all modes on.
   - 7b1. LB informs the User and offers the routes found with all modes.
@@ -71,6 +80,12 @@ Use case ends.
   - Use case ends.
 - 7c. The routing service is unavailable.
   - 7c1. LB shows an error and asks the User to try again later.
+  - Use case ends.
+- 7d. Every on-time route walks further than the User's maximum walking distance, even with all modes on.
+  - 7d1. LB informs the User, says how far the routes walk and offers them. If they also use modes the User turned off, LB says so.
+  - 7d2. User accepts.
+  - Use case resumes from step 8.
+- 7d2a. User declines.
   - Use case ends.
 - 8a. User chooses to change the start or the destination.
   - 8a1. LB requests the new place. When changing a start other than home, LB also offers to start from home again.
@@ -107,7 +122,11 @@ flowchart TD
     SV -->|yes| OT{Any on-time route within the filters?}
     OT -->|yes| OPT[LB shows route options]
     OT -->|no| MF{A mode is off and a route with all modes is on time?}
-    MF -->|no| RH[LB shows earliest arrival and suggests ride-hailing] --> E
+    MF -->|no| WL{On-time route with a longer walk?}
+    WL -->|yes| WA{User accepts the longer walk?}
+    WA -->|no| E
+    WA -->|yes| OPT
+    WL -->|no| RH[LB shows earliest arrival and suggests ride-hailing] --> E
     MF -->|yes| FA{User accepts routes with all modes?}
     FA -->|no| E
     FA -->|yes| OPT
@@ -153,11 +172,16 @@ Use case ends.
 - 1a2a. User declines.
   - LB keeps the existing trip.
   - Use case ends.
+- 1b. The route's latest departure has already passed.
+  - 1b1. LB says so and suggests planning again (UC01).
+  - Use case ends.
 - 2a. The alert time has already passed.
   - 2a1. LB says so in the confirmation request, and that the alert will be sent straight away.
   - Use case resumes from step 3.
 - 3a. User declines.
   - Use case ends.
+- 3b. The latest departure passed while the User was deciding.
+  - Use case resumes from step 1b1.
 - \*a. At any time, User chooses to cancel.
   - Use case ends.
 
@@ -166,7 +190,9 @@ Use case ends.
 ```mermaid
 flowchart TD
     S((Start)) --> A[User chooses to set an alert for the displayed trip]
-    A --> X{User already has a scheduled trip?}
+    A --> LD{Latest departure already passed?}
+    LD -->|yes| LP[LB says so and suggests planning again] --> E
+    LD -->|no| X{User already has a scheduled trip?}
     X -->|yes| XR[LB shows existing trip, asks whether to replace it]
     XR --> XC{User confirms?}
     XC -->|no| E(((End)))
@@ -176,7 +202,9 @@ flowchart TD
     P -->|yes| I[LB says the alert will be sent straight away] --> OK
     P -->|no| OK{User confirms?}
     OK -->|no| E
-    OK -->|yes| SV[LB cancels any existing trip, saves the new trip, schedules rechecks and alert] --> E
+    OK -->|yes| LD2{Latest departure passed meanwhile?}
+    LD2 -->|yes| LP
+    LD2 -->|no| SV[LB cancels any existing trip, saves the new trip, schedules rechecks and alert] --> E
 ```
 
 ## UC03 Receive departure alert
@@ -196,7 +224,7 @@ flowchart TD
 1. LB rechecks the trip's route using live bus arrivals and train service alerts, every 5 minutes, then every minute in the last 10 minutes before the latest departure.
 2. When the alert time is reached, LB sends the alert with the latest departure time, the safe departure time, the ETA of the first bus or train, and "I'm on my way" and "Cancel trip" buttons. Times not yet covered by live data are marked as estimates.
 3. LB continues rechecking.
-4. 2 minutes before the latest departure time, LB sends a "leave now" message.
+4. 2 minutes before the latest departure time, LB sends a "leave now" message, unless the alert itself was sent at or after that time.
 5. The latest departure time passes, and LB stops rechecking.
 
 Use case ends.
@@ -212,7 +240,7 @@ Use case ends.
   - Use case resumes from the step it was at.
 - \*c. A recheck finds a major train disruption affecting a line and station on the route, or the planned bus no longer arrives in time.
   - \*c1. LB searches again from now and picks the route that leaves latest, avoiding the disruption.
-  - \*c2. LB sends the alternative route and its latest departure time.
+  - \*c2. LB sends the alternative route and its latest departure time. If the alert is due but unsent, this message is the alert.
   - Use case resumes from the step it was at.
 - \*d. A recheck finds no departure from now arrives on time.
   - \*d1. LB sends one fallback message with the next option, how late it arrives (UC04), and a ride-hailing suggestion.
@@ -277,7 +305,7 @@ flowchart TD
 
 **Preconditions:** The User has a trip with a computed latest departure time (UC01).
 
-**Guarantees:** The User sees either the next option and how late it arrives, or a clear statement that none exists.
+**Guarantees:** The User sees either the next option and how late it arrives, or a clear statement that none exists or that LB could not check.
 
 **MSS:**
 
@@ -292,6 +320,9 @@ Use case ends.
 - 2a. No public transport departs after the latest departure, e.g. services have ended for the night.
   - 2a1. LB informs the User that missing the latest departure leaves only ride-hailing.
   - Use case ends.
+- 2b. The routing service is unavailable.
+  - 2b1. LB informs the User that it could not check the next option.
+  - Use case ends.
 - \*a. At any time, User chooses to cancel.
   - Use case ends.
 
@@ -301,7 +332,9 @@ Use case ends.
 flowchart TD
     S((Start)) --> A[User views a route, or misses a scheduled trip's latest departure]
     A --> B[LB searches for the next departure after the latest]
-    B --> C{Any later departure?}
+    B --> SV{Routing service available?}
+    SV -->|no| NC[LB says it could not check the next option] --> E
+    SV -->|yes| C{Any later departure?}
     C -->|no| D[LB informs User only ride-hailing remains] --> E(((End)))
     C -->|yes| F[LB shows next option, arrival time and minutes late] --> E
 ```
@@ -419,7 +452,7 @@ Use case ends.
 
 1. User provides the place as a place name, postal code, address or Telegram location.
 2. LB looks up matching places and ranks them.
-3. LB finds exactly one match, shows it and requests confirmation.
+3. LB finds exactly one match, or exactly one whose name is what the User typed, shows it and requests confirmation.
 4. User confirms.
 5. LB records the place's coordinates, address and postal code.
 
@@ -448,6 +481,9 @@ Use case ends.
 - 2d. User provided a Telegram location.
   - 2d1. LB keeps the shared coordinates and labels them with the nearest address, or "Shared location" if no address is found.
   - Use case resumes from step 3.
+- 2e. Place search is unavailable (text input only).
+  - 2e1. LB informs the User and asks them to try again in a moment or share a Telegram location.
+  - Use case resumes from step 1.
 - 4a. User rejects the place shown.
   - 4a1. LB requests another place name, postal code, address or Telegram location.
   - Use case resumes from step 1.
@@ -462,7 +498,9 @@ flowchart TD
     A --> L{Telegram location?}
     L -->|yes| RG[LB keeps the pin, labels it with nearest address or Shared location] --> SH
     L -->|no| B[LB searches and removes duplicates]
-    B --> N{How many matches?}
+    B --> PS{Place search available?}
+    PS -->|no| PD[LB asks to try again or share a location] --> A
+    PS -->|yes| N{How many matches?}
     N -->|none| Z[LB asks for full name, street, nearby MRT, postal code or location] --> A
     N -->|more than 5| NR[LB shows the best 5 as buttons plus None of these, and invites more detail]
     NR --> PK
@@ -471,7 +509,7 @@ flowchart TD
     PK -->|sends more detail| A
     PK -->|None of these| P2[LB asks for another place or location] --> A
     PK -->|picks one| REC
-    N -->|one| SH[LB shows the place and asks to confirm]
+    N -->|one, or one exact name| SH[LB shows the place and asks to confirm]
     SH --> CF{User confirms?}
     CF -->|no| P3[LB asks for another place or location] --> A
     CF -->|yes| REC[LB records coordinates, address and postal code]
