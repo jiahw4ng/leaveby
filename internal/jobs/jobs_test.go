@@ -153,6 +153,18 @@ func TestWork_UsesTheCurrentLeadTime(t *testing.T) {
 	assert.Len(t, h.sender.sent, 1, "12:17 less 30 min is 11:47: due now")
 }
 
+func TestWork_WaitsUntilRechecksStart(t *testing.T) {
+	h := newHarness(t, at(9, 0)) // run early, by a lead time changed in /prefs
+	assert.Equal(t, at(11, 47), h.runAt(9, 0), "a 15 min lead: 30 min before")
+	h.update(func(tr *jobs.Trip) { tr.LeadMin = 60 })
+	assert.Equal(t, at(11, 17), h.runAt(9, 1), "a 60 min lead: at the alert time")
+	assert.Empty(t, h.re.inputs, "no recheck yet")
+	assert.Empty(t, h.sender.sent)
+
+	h.runAt(11, 17)
+	assert.Len(t, h.sender.sent, 1, "the alert, 60 min before")
+}
+
 func TestWork_FinalStretchRechecksEveryMinute(t *testing.T) {
 	h := newHarness(t, at(12, 8))
 	h.update(func(tr *jobs.Trip) { tr.AlertSentAt, tr.AlertMessageID = at(12, 2), 1 })

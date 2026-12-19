@@ -58,6 +58,67 @@ func TestScheduleTrip_InsertsItsJob(t *testing.T) {
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job WHERE args->>'trip_id' = $1`, itoa(id2)))
 }
 
+func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	latest := time.Now().In(clock.SGT).Add(2 * time.Hour).Truncate(time.Second)
+	_, id := scheduleTrip(t, s, latest)
+	waiting := `SELECT count(*) FROM river_job WHERE state = 'scheduled' AND scheduled_at > now()`
+	require.Equal(t, 1, count(t, pool, waiting))
+
+	u := bot.NewUser(5, 50)
+	u.Prefs.BufferMin = 20
+	require.NoError(t, s.SaveUser(ctx, u))
+	assert.Equal(t, 1, count(t, pool, waiting), "another setting leaves the job waiting")
+
+	u.LeadMin = 60
+	require.NoError(t, s.SaveUser(ctx, u))
+	got, _, err := s.ScheduledTrip(ctx, 5)
+	require.NoError(t, err)
+	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt), "the stored alert time")
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job`), "the same job")
+	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'available' AND scheduled_at <= now()`), "due at once")
+
+	// Once the alert is sent, its time no longer matters.
+	require.NoError(t, s.MarkAlertSent(ctx, id, 1, time.Now()))
+	u.LeadMin = 30
+	require.NoError(t, s.SaveUser(ctx, u))
+	got, _, err = s.ScheduledTrip(ctx, 5)
+	require.NoError(t, err)
+	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt))
+}
+
+// TestLeadTime_EndToEnd runs the real river worker: a longer lead time that
+// makes a waiting trip's alert due sends it, though its job was to run later.
+func TestLeadTime_EndToEnd(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	sender := &recordingSender{sent: make(chan bot.Message, 1)}
+	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	require.NoError(t, worker.Start(ctx))
+	t.Cleanup(func() { _ = worker.Stop(context.Background()) })
+
+	scheduleTrip(t, s, time.Now().Add(50*time.Minute)) // job in 20 min
+	u := bot.NewUser(5, 50)
+	u.LeadMin = 45 // alert in 5 min: the job runs, and waits
+	require.NoError(t, s.SaveUser(ctx, u))
+	require.Eventually(t, func() bool {
+		return count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'scheduled'
+			AND scheduled_at BETWEEN now() + interval '4 min' AND now() + interval '6 min'`) == 1
+	}, 15*time.Second, 50*time.Millisecond, "waiting for the new alert time")
+	assert.Empty(t, sender.sent)
+
+	u.LeadMin = 60 // alert 10 min ago
+	require.NoError(t, s.SaveUser(ctx, u))
+	select {
+	case m := <-sender.sent:
+		assert.Contains(t, m.Text, "⏰ <b>Leave by")
+	case <-time.After(15 * time.Second):
+		t.Fatal("no alert sent")
+	}
+}
+
 func TestTripForRecheck(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)

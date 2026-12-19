@@ -463,7 +463,7 @@ Each scheduled trip has exactly one pending river job, `RecheckTrip{TripID}`. Ea
 - **Last run:** when the latest departure passes, or a recheck finds no on-time option. The job sets the trip to `expired` or sends the fallback, and schedules nothing more.
 - **Cancelled trips:** the job loads the trip first and exits if its status is no longer `scheduled`. This covers the I'm on my way, Cancel trip and Missed it buttons, and replacement by a new trip.
 
-Each run reads `users.lead_minutes` to compute the alert time, so a change in `/prefs` applies to the scheduled trip. The job is enqueued as unique per trip, so a retry or a double save cannot create two.
+Each run reads `users.lead_minutes` to compute the alert time, so a change in `/prefs` applies to the scheduled trip. Saving a new lead time while the alert is unsent also makes the job run at once, since it may be waiting for a time that is now too late. A run before rechecks are due to start only waits again, until the first-run time above. The job is enqueued as unique per trip, so a retry or a double save cannot create two.
 
 ### What each outcome does
 

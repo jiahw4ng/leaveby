@@ -310,6 +310,35 @@ func (q *Queries) MarkLeaveNowSent(ctx context.Context, arg MarkLeaveNowSentPara
 	return err
 }
 
+const moveAlert = `-- name: MoveAlert :one
+UPDATE trips
+SET alert_at = latest_departure - make_interval(mins => $1::integer)
+WHERE user_id = $2 AND status = 'scheduled'
+  AND alert_sent_at IS NULL AND latest_departure > now()
+RETURNING id, latest_departure, alert_at
+`
+
+type MoveAlertParams struct {
+	LeadMinutes int32
+	UserID      int64
+}
+
+type MoveAlertRow struct {
+	ID              int64
+	LatestDeparture time.Time
+	AlertAt         time.Time
+}
+
+// MoveAlert moves the alert of the user's scheduled trip to a new lead time,
+// and returns the trip. It returns none if there is no trip to come, or its
+// alert has been sent.
+func (q *Queries) MoveAlert(ctx context.Context, arg MoveAlertParams) (MoveAlertRow, error) {
+	row := q.db.QueryRow(ctx, moveAlert, arg.LeadMinutes, arg.UserID)
+	var i MoveAlertRow
+	err := row.Scan(&i.ID, &i.LatestDeparture, &i.AlertAt)
+	return i, err
+}
+
 const updateTripPlan = `-- name: UpdateTripPlan :exec
 UPDATE trips
 SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at = $5,

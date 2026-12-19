@@ -112,13 +112,9 @@ func newMigrator(pool *pgxpool.Pool) (p *goose.Provider, closeDB func(), err err
 	return p, func() { _ = db.Close() }, nil
 }
 
-// inTx runs f in a transaction, committed if f returns nil.
-func (s *Store) inTx(ctx context.Context, f func(q *storedb.Queries) error) error {
-	return s.inRawTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error { return f(q) })
-}
-
-// inRawTx is inTx, also giving f the transaction, for river's inserts.
-func (s *Store) inRawTx(ctx context.Context, f func(tx pgx.Tx, q *storedb.Queries) error) error {
+// inTx runs f in a transaction, committed if f returns nil. f also gets the
+// transaction itself, for river's jobs.
+func (s *Store) inTx(ctx context.Context, f func(tx pgx.Tx, q *storedb.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err

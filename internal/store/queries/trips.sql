@@ -48,6 +48,16 @@ JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
 WHERE t.id = $1;
 
+-- MoveAlert moves the alert of the user's scheduled trip to a new lead time,
+-- and returns the trip. It returns none if there is no trip to come, or its
+-- alert has been sent.
+-- name: MoveAlert :one
+UPDATE trips
+SET alert_at = latest_departure - make_interval(mins => sqlc.arg(lead_minutes)::integer)
+WHERE user_id = sqlc.arg(user_id) AND status = 'scheduled'
+  AND alert_sent_at IS NULL AND latest_departure > now()
+RETURNING id, latest_departure, alert_at;
+
 -- name: MarkAlertSent :exec
 UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1;
 

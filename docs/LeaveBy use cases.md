@@ -21,7 +21,6 @@ Nine use cases cover LeaveBy (LB): finding the latest departure, setting and rec
 **Not built yet:**
 
 - UC03: the "I'm on my way", "Cancel trip" and "Missed it" buttons (\*f-\*h).
-- UC03 \*j: a longer lead time does not make rechecks start sooner. If they have not started, the alert can come later than the new lead time asks for.
 - UC05: the warning when new preferences leave the scheduled trip without an on-time route (4a).
 - UC06: all of it, as a future idea.
 - UC08: recalculating a scheduled trip that starts from home when home changes (6a).

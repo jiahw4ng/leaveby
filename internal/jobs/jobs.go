@@ -51,7 +51,7 @@ const (
 	firstRunBefore = 30 * time.Minute
 	// Rechecks run every recheckEvery, and every finalRecheckEvery in the
 	// last finalStretch before the latest departure (UC03 1). Each run reads
-	// the user's lead time, so a change in /prefs applies by the next.
+	// the user's lead time, and a change in /prefs runs the job at once.
 	recheckEvery      = 5 * time.Minute
 	finalStretch      = 10 * time.Minute
 	finalRecheckEvery = time.Minute
@@ -147,6 +147,11 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[RecheckTripArgs]) erro
 	now := w.Clock.Now()
 	if !now.Before(t.Plan.LatestDeparture) {
 		return w.expire(ctx, t)
+	}
+	// A changed lead time runs the job at once (store.SaveUser), which can be
+	// before rechecks are to start.
+	if first := FirstRun(t.Plan, t.AlertAt()); t.AlertSentAt.IsZero() && now.Before(first) {
+		return river.JobSnooze(first.Sub(now))
 	}
 
 	res := w.recheck(ctx, t, now)

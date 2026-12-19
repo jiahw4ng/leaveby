@@ -49,7 +49,7 @@ func (s *Store) ScheduledTrip(ctx context.Context, telegramID int64) (bot.Trip, 
 // job finds it no longer scheduled and ends.
 func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) (int64, error) {
 	var id int64
-	err := s.inRawTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
+	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
 		u, err := q.GetUser(ctx, telegramID)
 		if err != nil {
 			return fmt.Errorf("user %d: %w", telegramID, err)
@@ -100,6 +100,34 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 		return 0, fmt.Errorf("store: schedule trip: %w", err)
 	}
 	return id, nil
+}
+
+// moveAlert moves the unsent alert of the user's scheduled trip, if any, to
+// leadMin before its latest departure. The trip's job may be waiting for a
+// time that is now too late, so it runs at once, and waits again if nothing
+// is due (jobs.Worker). A job already running is left alone: it reads the
+// lead time on its next run.
+func (s *Store) moveAlert(ctx context.Context, tx pgx.Tx, q *storedb.Queries, userID int64, leadMin int) error {
+	t, err := q.MoveAlert(ctx, storedb.MoveAlertParams{UserID: userID, LeadMinutes: int32(leadMin)})
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("move alert: %w", err)
+	}
+	// The job is unique per trip, so inserting it finds the one there is.
+	first := jobs.FirstRun(core.TripPlan{LatestDeparture: t.LatestDeparture}, t.AlertAt)
+	res, err := s.river.InsertTx(ctx, tx, jobs.RecheckTripArgs{TripID: t.ID}, &river.InsertOpts{ScheduledAt: first})
+	if err != nil {
+		return fmt.Errorf("find job of trip %d: %w", t.ID, err)
+	}
+	if !res.UniqueSkippedAsDuplicate {
+		return nil // it had none, and now has one at the right time
+	}
+	if _, err := s.river.JobRetryTx(ctx, tx, res.Job.ID); err != nil {
+		return fmt.Errorf("run job of trip %d: %w", t.ID, err)
+	}
+	return nil
 }
 
 // TripForRecheck returns the trip with the given ID, whatever its status,

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jiahw4ng/leaveby/internal/bot"
 	"github.com/jiahw4ng/leaveby/internal/core"
 	"github.com/jiahw4ng/leaveby/internal/store/storedb"
@@ -49,10 +51,11 @@ func getUser(ctx context.Context, q *storedb.Queries, telegramID int64) (bot.Use
 
 // SaveUser creates or updates the user. A home that differs from the stored
 // one becomes a new places row; the old row is kept, since trips may refer to
-// it. A nil home clears the user's home.
+// it. A nil home clears the user's home. A changed lead time also moves the
+// alert of the user's scheduled trip (UC03 *j).
 func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
-	err := s.inTx(ctx, func(q *storedb.Queries) error {
-		old, _, err := getUser(ctx, q, u.TelegramID)
+	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
+		old, existed, err := getUser(ctx, q, u.TelegramID)
 		if err != nil {
 			return err
 		}
@@ -69,6 +72,11 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 		})
 		if err != nil {
 			return err
+		}
+		if existed && old.LeadMin != u.LeadMin {
+			if err := s.moveAlert(ctx, tx, q, row.ID, u.LeadMin); err != nil {
+				return err
+			}
 		}
 		if samePlace(old.Home, u.Home) {
 			return nil
