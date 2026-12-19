@@ -190,11 +190,13 @@ func TestTrip_Shows(t *testing.T) {
 	h.command("trip")
 	require.Equal(t, before+1, h.sender.count(), "one message, edited to add the steps")
 	requireContains(t, h.last(),
-		"📅 <b>Your trip</b>\n🕐 Leave by <b>12:17</b> to reach <b>OASIS LRT STATION (PE6)</b> by 13:00 today (Wed 16 Dec)",
-		"🚌 158 › 🟣 NE\n🚌 First bus 158 at <b>12:20</b>\nTo be safe, leave <b>12:07</b>\n🔔 Alert at <b>12:02</b>",
-		"🏠 <b>BARTLEY MRT STATION (CC12)</b>\n",
+		"Your current trip from <b>BARTLEY MRT STATION (CC12)</b> to <b>OASIS LRT STATION (PE6)</b>\n\n"+
+			"🕐 Leave by <b>12:17</b> to reach by <b>13:00</b> today (Wed 16 Dec)\n\n"+
+			"Route:\n\n🏠 <b>BARTLEY MRT STATION (CC12)</b>\n┃ 🚌 12:20  <b>Bus 158</b>\n",
 		"┃ 🟣 12:33  <b>North East Line</b>",
-		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>",
+		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>\n\n"+
+			"TLDR:\n🚌 Catch bus 158 at <b>12:20</b>\nTo be safe, leave <b>12:07</b>\n\n"+
+			"🔔 Alert will be sent at <b>12:02</b>",
 	)
 	require.NotContains(t, h.last(), "timetable")
 	require.Equal(t, []string{"❌ Cancel trip"}, h.labels())
@@ -229,7 +231,8 @@ func TestTrip_UnderWay(t *testing.T) {
 		h.clock.Set(at(t, now))
 		h.command("trip")
 		requireContains(t, h.last(),
-			"📅 <b>Your trip</b>\n🏁 Reach <b>OASIS LRT STATION (PE6)</b> by <b>13:00</b> today (Wed 16 Dec)\nLatest departure was 12:17\n🚌 158 › 🟣 NE",
+			"🕐 Reach by <b>13:00</b> today (Wed 16 Dec). Latest departure was 12:17\n\nRoute:\n\n🏠",
+			"TLDR:\n🚌 Catch bus 158 at <b>12:20</b>",
 			"┃ 🚌 12:20  <b>Bus 158</b>", "🏁 12:55  <b>OASIS LRT STATION (PE6)</b>",
 		)
 		require.NotContains(t, h.last(), "Leave by")
@@ -252,7 +255,7 @@ func TestTrip_WithoutTheSteps(t *testing.T) {
 			h.setHome()
 			breakRouter(h, h.scheduleTrip())
 			h.command("trip")
-			requireContains(t, h.last(), "Leave by <b>12:17</b>", "🚌 158 › 🟣 NE")
+			requireContains(t, h.last(), "Leave by <b>12:17</b>", "Route:\n\n🚌 158 › 🟣 NE\n\nTLDR:")
 			require.NotContains(t, h.last(), "┃")
 			h.tap("❌ Cancel trip")
 			_, ok := h.trip()

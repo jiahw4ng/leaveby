@@ -55,7 +55,7 @@ func TestPlace_Candidates(t *testing.T) {
 	h := newHarness(t)
 	h.command("home")
 	h.text("tampines")
-	requireContains(t, h.last(), "Which one?", "1. <b>TAMPINES MALL</b>", "4 TAMPINES CENTRAL 5")
+	requireContains(t, h.last(), "Multiple matches found. Which one exactly?\n\n1️⃣ <b>TAMPINES MALL</b>\n4 TAMPINES CENTRAL 5 SINGAPORE 529510\n\n2️⃣ ")
 	require.Equal(t, []string{"1. TAMPINES MALL", "2. TAMPINES HUB", "3. TAMPINES WEST CC", "None of these"}, h.labels())
 
 	h.tap("2. TAMPINES HUB")
@@ -105,7 +105,7 @@ func TestPlace_TooManyOffersTheFirstFive(t *testing.T) {
 	h.places.search["bedok"] = many
 	h.command("home")
 	h.text("bedok")
-	requireContains(t, h.last(), "Which one?", "There are more matches")
+	requireContains(t, h.last(), "Which one exactly?", "Your home not here? Send a fuller name, a street name or a postal code.")
 	require.Equal(t, []string{"1. BEDOK 0", "2. BEDOK 1", "3. BEDOK 2", "4. BEDOK 3", "5. BEDOK 4", "None of these"}, h.labels())
 
 	h.tap("5. BEDOK 4")
@@ -117,8 +117,22 @@ func TestPlace_MoreFoundThanReturnedSaysSo(t *testing.T) {
 	h.places.found["tampines"] = 120 // OneMap returned a few pages of many
 	h.command("home")
 	h.text("tampines")
-	requireContains(t, h.last(), "Which one?", "There are more matches")
+	requireContains(t, h.last(), "Which one exactly?", "Your home not here? Send a fuller name, a street name or a postal code.")
 	require.Len(t, h.labels(), 4)
+}
+
+func TestPlace_MoreMatchesNamesThePlaceMeant(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.places.found["tampines"] = 120
+	h.command("plan")
+	h.text("tampines")
+	requireContains(t, h.last(), "\n\nIntended destination not here? Send a fuller name, a street name or a postal code.")
+
+	h.command("plan")
+	h.tap("Start somewhere else")
+	h.text("tampines")
+	requireContains(t, h.last(), "\n\nYour starting point not here? Send a fuller name")
 }
 
 func TestPlace_BlockPrefixIsRetriedWithout(t *testing.T) {

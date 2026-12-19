@@ -20,7 +20,7 @@ func TestPlan_WithoutHomeSetsHomeFirst(t *testing.T) {
 	sent := h.sender.count()
 	h.tap("Yes")
 	require.Equal(t, sent, h.sender.count(), "the tap edits the confirmation, sending nothing")
-	requireContains(t, h.last(), "Home set to", "Where to?", "Starting from home: <b>BARTLEY MRT STATION (CC12)</b>")
+	requireContains(t, h.last(), "Home set to", "Starting from home: <b>BARTLEY MRT STATION (CC12)</b>\n\nWhere to? Send a place name")
 	require.Equal(t, []string{"Start somewhere else"}, h.labels())
 }
 
@@ -205,7 +205,7 @@ func TestPlan_StartSomewhereElse(t *testing.T) {
 	requireContains(t, h.last(), "Where are you starting from?")
 	h.text("tampines")
 	h.tap("1. TAMPINES MALL")
-	requireContains(t, h.last(), "Where to?", "Starting from <b>TAMPINES MALL</b>")
+	requireContains(t, h.last(), "Starting from <b>TAMPINES MALL</b>\n\nWhere to?")
 	require.Empty(t, h.labels(), "no second start button")
 
 	h.text("oasis lrt")

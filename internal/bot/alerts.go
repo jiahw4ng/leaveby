@@ -89,8 +89,8 @@ func firstRideText(p core.TripPlan) string {
 		return ""
 	}
 	leg := core.Leg{Mode: first.Mode, Transit: true, RouteShortName: first.Line}
-	kind := lo.Ternary(first.Mode == core.LegBus, "First bus", "First train")
-	return fmt.Sprintf("%s %s %s at <b>%s</b>", rideIcon(leg), kind, esc(first.Line), hhmm(p.FirstBoardAt))
+	ride := lo.Ternary(first.Mode == core.LegBus, "bus "+esc(first.Line), "the "+esc(first.Line)+" line")
+	return fmt.Sprintf("%s Catch %s at <b>%s</b>", rideIcon(leg), ride, hhmm(p.FirstBoardAt))
 }
 
 // breakText says why the planned route broke.

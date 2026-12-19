@@ -92,8 +92,8 @@ func askHomeText(home *core.Place) string {
 
 func askDestText(from core.Place, isHome bool) string {
 	start := lo.Ternary(isHome, "Starting from home: ", "Starting from ")
-	return "Where to? Send a place name, postal code or address, or share a location.\n\n" +
-		start + "<b>" + placeName(from) + "</b>"
+	return start + "<b>" + placeName(from) + "</b>\n\n" +
+		"Where to? Send a place name, postal code or address, or share a location."
 }
 
 func changeStartText(from core.Place, isHome bool) string {
@@ -136,16 +136,24 @@ func rejectedPlaceText(purpose string, p core.Place) string {
 	return "Not <b>" + placeName(p) + "</b>."
 }
 
-// candidatesText lists the places to pick from. more says that others matched
-// too, so the place meant may be missing.
-func candidatesText(cands []core.Place, more bool) string {
+// candidatesText lists the places to pick from, for purpose (placeHome,
+// placeStart or placeDest). more says that others matched too, so the place
+// meant may be missing.
+func candidatesText(purpose string, cands []core.Place, more bool) string {
 	var b strings.Builder
-	b.WriteString("Which one?\n")
+	b.WriteString("Multiple matches found. Which one exactly?")
 	for i, c := range cands {
-		fmt.Fprintf(&b, "\n%d. %s", i+1, placeBlock(c))
+		fmt.Fprintf(&b, "\n\n%s %s", keycap(i+1), placeBlock(c))
 	}
 	if more {
-		b.WriteString("\n\nNot here? There are more matches: send a fuller name, a street name or a postal code.")
+		meant := "Intended destination"
+		switch purpose {
+		case placeHome:
+			meant = "Your home"
+		case placeStart:
+			meant = "Your starting point"
+		}
+		b.WriteString("\n\n" + meant + " not here? Send a fuller name, a street name or a postal code.")
 	}
 	return b.String()
 }
@@ -483,29 +491,36 @@ func alertSetText(t Trip, it core.Itinerary, fromHome bool, now time.Time) strin
 	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nUse /trip to see or cancel it."
 }
 
-// tripText shows the user's trip from what is stored of it (UC09 2), and
-// once its latest departure has passed, without what no longer matters (2d).
-func tripText(t Trip, now time.Time) string {
+// tripText shows the user's trip (UC09 2): its ends, when to leave, its route,
+// and the few facts to act on. route is its steps (tripLegsText), or only its
+// rides if those are not known. Once the latest departure has passed, what no
+// longer matters is left out (2d).
+func tripText(t Trip, route string, now time.Time) string {
 	p := t.Plan
-	out := "📅 <b>Your trip</b>\n"
 	left := !p.LatestDeparture.After(now)
+	arrive := fmt.Sprintf("by <b>%s</b> %s", hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
+	out := fmt.Sprintf("Your current trip from <b>%s</b> to <b>%s</b>\n\n", placeName(t.From), placeName(t.To))
 	if left {
-		out += fmt.Sprintf("🏁 Reach <b>%s</b> by <b>%s</b> %s\nLatest departure was %s",
-			placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), hhmm(p.LatestDeparture))
+		out += fmt.Sprintf("🕐 Reach %s. Latest departure was %s", arrive, hhmm(p.LatestDeparture))
 	} else {
-		out += tripSummary(t, now)
+		out += fmt.Sprintf("🕐 Leave by <b>%s</b> to reach %s", hhmm(p.LatestDeparture), arrive)
 	}
-	out += "\n" + keyRides(p.RouteKey)
+	out += "\n\nRoute:\n\n" + route
+
+	var tldr []string
 	if line := firstRideText(p); line != "" {
-		out += "\n" + line
+		tldr = append(tldr, line)
+	}
+	if !left && !p.SafeDeparture.IsZero() && p.SafeDeparture.After(now) {
+		tldr = append(tldr, "To be safe, leave <b>"+hhmm(p.SafeDeparture)+"</b>")
+	}
+	if len(tldr) > 0 {
+		out += "\n\nTLDR:\n" + strings.Join(tldr, "\n")
 	}
 	if left {
 		return out
 	}
-	if !p.SafeDeparture.IsZero() && p.SafeDeparture.After(now) {
-		out += fmt.Sprintf("\nTo be safe, leave <b>%s</b>", hhmm(p.SafeDeparture))
-	}
-	return out + fmt.Sprintf("\n🔔 Alert %s <b>%s</b>", lo.Ternary(t.AlertAt.After(now), "at", "was due at"), hhmm(t.AlertAt))
+	return out + fmt.Sprintf("\n\n🔔 Alert %s <b>%s</b>", lo.Ternary(t.AlertAt.After(now), "will be sent at", "was due at"), hhmm(t.AlertAt))
 }
 
 // tripLegsText is the trip's route step by step. Its times are the
@@ -513,7 +528,7 @@ func tripText(t Trip, now time.Time) string {
 func tripLegsText(t Trip, it core.Itinerary, fromHome bool) string {
 	out := legsText(it, t.From, t.To, fromHome)
 	if hhmm(it.Start) != hhmm(t.Plan.LatestDeparture) {
-		out += "\n\n🗓 The steps show timetable times. The times above them are more up to date."
+		out += "\n\n🗓 The steps show timetable times. The other times are more up to date."
 	}
 	return out
 }

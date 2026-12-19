@@ -137,8 +137,7 @@ func (s *session) showTrip(ctx context.Context) error {
 	if t.Plan.LatestDeparture.After(s.now()) {
 		buttons = [][]Button{{{Text: "❌ Cancel trip", Data: tripData(t.ID, cbTripCancel)}}}
 	}
-	text := tripText(t, s.now())
-	id, err := s.say(ctx, Message{Text: text, Buttons: buttons})
+	id, err := s.say(ctx, Message{Text: tripText(t, keyRides(t.Plan.RouteKey), s.now()), Buttons: buttons})
 	if err != nil {
 		return err
 	}
@@ -151,7 +150,7 @@ func (s *session) showTrip(ctx context.Context) error {
 		return nil
 	}
 	fromHome := s.user.Home != nil && t.From.LatLng == s.user.Home.LatLng
-	m := Message{Text: text + "\n\n" + tripLegsText(t, it, fromHome), Buttons: buttons}
+	m := Message{Text: tripText(t, tripLegsText(t, it, fromHome), s.now()), Buttons: buttons}
 	if err := s.b.Sender.Edit(ctx, s.chat, id, m); err != nil {
 		s.b.log().WarnContext(ctx, "edit message", "user", s.user.TelegramID, "err", err)
 	}

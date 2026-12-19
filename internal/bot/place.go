@@ -158,7 +158,7 @@ func (s *session) offerCandidates(ctx context.Context, cands []core.Place, more 
 		rows = append(rows, []Button{{Text: candidateLabel(i, c), Data: cbPick + ":" + strconv.Itoa(i)}})
 	}
 	rows = append(rows, []Button{{Text: "None of these", Data: cbPick + ":" + cbPickNone}})
-	return s.prompt(ctx, Message{Text: candidatesText(cands, more), Buttons: rows})
+	return s.prompt(ctx, Message{Text: candidatesText(s.conv.Place.For, cands, more), Buttons: rows})
 }
 
 func (s *session) pickButton(ctx context.Context, key, value string) (bool, error) {

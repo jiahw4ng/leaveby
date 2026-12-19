@@ -26,7 +26,7 @@ func TestAlertMessage(t *testing.T) {
 	assert.Equal(t, "⏰ <b>Leave by 12:17</b>\n"+
 		"to reach <b>Oasis &lt;PE6&gt;</b> by 13:00 today (Thu 17 Dec)\n"+
 		"🚌 158 › 🟣 NE › ⚪ PG\n"+
-		"🚌 First bus 158 at <b>12:20</b> · 📡 live\n"+
+		"🚌 Catch bus 158 at <b>12:20</b> · 📡 live\n"+
 		"To be safe, leave <b>12:07</b>",
 		AlertMessage(alertTrip(), AlertInfo{Live: true}, alertAt(12, 2)).Text)
 
@@ -37,7 +37,7 @@ func TestAlertMessage(t *testing.T) {
 
 	train := alertTrip()
 	train.Plan.RouteKey = "MRT:DT:DT1>DT14"
-	assert.Contains(t, AlertMessage(train, AlertInfo{}, alertAt(12, 2)).Text, "🔵 First train DT at <b>12:20</b> · 🗓 timetable")
+	assert.Contains(t, AlertMessage(train, AlertInfo{}, alertAt(12, 2)).Text, "🔵 Catch the DT line at <b>12:20</b> · 🗓 timetable")
 
 	walk := alertTrip()
 	walk.Plan.RouteKey, walk.Plan.SafeDeparture = core.WalkOnlyKey, time.Time{}
@@ -92,6 +92,6 @@ func TestFallbackMessage(t *testing.T) {
 }
 
 func TestLeaveNowMessage(t *testing.T) {
-	assert.Equal(t, "🚶 <b>Leave now</b> to reach <b>Oasis &lt;PE6&gt;</b> by 13:00.\n🚌 First bus 158 at <b>12:20</b>",
+	assert.Equal(t, "🚶 <b>Leave now</b> to reach <b>Oasis &lt;PE6&gt;</b> by 13:00.\n🚌 Catch bus 158 at <b>12:20</b>",
 		LeaveNowMessage(alertTrip()).Text)
 }
