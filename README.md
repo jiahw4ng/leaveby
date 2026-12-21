@@ -37,6 +37,10 @@ You need Go 1.26 or later, Docker, and these credentials:
 | `LTA_ACCOUNT_KEY` | [LTA DataMall](https://datamall.lta.gov.sg/) |
 | `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` | A [OneMap](https://www.onemap.gov.sg/apidocs/) account |
 
+The route map is optional. It needs `MAP_URL`, its public `https://` address,
+and `GOOGLE_MAPS_BROWSER_KEY`, a Maps JavaScript API key; see
+[docs/deploy.md](docs/deploy.md#route-map-optional).
+
 1. Create `.env` in the project root. Git ignores it.
 
    ```sh

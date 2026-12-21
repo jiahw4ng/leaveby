@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>LeaveBy route</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1f1f1f);
+    --hint: var(--tg-theme-hint-color, #6b6b6b);
+    --sheet: var(--tg-theme-secondary-bg-color, #f3f3f3);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #map { flex: 1; min-height: 50%; }
+  #sheet { background: var(--sheet); max-height: 45%; overflow-y: auto; padding: 12px 16px 16px; }
+  #summary { font-weight: 600; margin-bottom: 8px; }
+  #legs { list-style: none; margin: 0; padding: 0; }
+  #legs li { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; cursor: pointer; }
+  #legs .time { color: var(--hint); font-variant-numeric: tabular-nums; min-width: 3em; }
+  #legs .swatch { width: 10px; height: 10px; border-radius: 50%; flex: none; align-self: center; }
+  #message { padding: 24px 16px; text-align: center; color: var(--hint); }
+  .pin { position: absolute; transform: translate(-50%, -50%); padding: 2px 6px; border-radius: 10px;
+    color: #fff; font: 600 12px/1.3 sans-serif; white-space: nowrap; border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .dot { position: absolute; transform: translate(-50%, -50%); width: 8px; height: 8px;
+    border-radius: 50%; background: #fff; border: 2px solid; }
+</style>
+</head>
+<body>
+<div id="map" hidden></div>
+<div id="sheet" hidden>
+  <div id="summary"></div>
+  <ol id="legs"></ol>
+</div>
+<div id="message">Loading the route…</div>
+
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+// Singapore's line colours; buses and walks have their own.
+const lineColours = {
+  NS: "#d42e12", EW: "#009645", CG: "#009645", NE: "#9900aa", CC: "#fa9e0d",
+  CE: "#fa9e0d", DT: "#005ec4", TE: "#9d5b25", BP: "#748477", SK: "#748477", PG: "#748477",
+};
+const busColour = "#1a73e8", walkColour = "#5f6368", lrtColour = "#748477", mrtColour = "#333333";
+
+function colour(leg) {
+  if (leg.mode === "walk") return walkColour;
+  if (leg.mode === "bus") return busColour;
+  return lineColours[leg.line] || (leg.mode === "lrt" ? lrtColour : mrtColour);
+}
+
+function describe(leg) {
+  const to = leg.to.name ? " to " + leg.to.name : "";
+  switch (leg.mode) {
+    case "walk": return "🚶 Walk " + leg.distance_m + " m" + to;
+    case "bus": return "🚌 Bus " + leg.line + " from " + leg.from.name + to;
+    default: return "🚆 " + leg.line + " line from " + leg.from.name + to;
+  }
+}
+
+function showMessage(text) {
+  document.getElementById("map").hidden = true;
+  document.getElementById("sheet").hidden = true;
+  const m = document.getElementById("message");
+  m.hidden = false;
+  m.textContent = text;
+}
+
+// Google calls this when the API key is refused.
+window.gm_authFailure = () => showMessage("The map could not load. Please try again later.");
+
+async function fetchRoute() {
+  if (!tg || !tg.initData) {
+    throw new Error("Open this map from the 🗺 Map button in the LeaveBy chat.");
+  }
+  const m = new URLSearchParams(location.search).get("m") || "";
+  const res = await fetch("api/route?m=" + encodeURIComponent(m), {
+    headers: { Authorization: "tma " + tg.initData },
+  });
+  if (res.status === 404) throw new Error("This route is no longer shown in the chat. Plan again with /plan.");
+  if (res.status === 401) throw new Error("This map has expired. Close it and tap 🗺 Map again.");
+  if (!res.ok) throw new Error("Something went wrong. Please try again later.");
+  return res.json();
+}
+
+// A label or dot drawn at a point, as an overlay, which needs no map ID.
+function overlay(map, point, el) {
+  const o = new google.maps.OverlayView();
+  o.onAdd = function () { this.getPanes().overlayMouseTarget.appendChild(el); };
+  o.draw = function () {
+    const p = this.getProjection().fromLatLngToDivPixel(new google.maps.LatLng(point.lat, point.lng));
+    el.style.left = p.x + "px";
+    el.style.top = p.y + "px";
+  };
+  o.onRemove = function () { el.remove(); };
+  o.setMap(map);
+}
+
+function pin(map, point, text, background) {
+  const el = document.createElement("div");
+  el.className = "pin";
+  el.textContent = text;
+  el.style.background = background;
+  if (point.name) el.title = point.name;
+  overlay(map, point, el);
+}
+
+function dot(map, point, border) {
+  const el = document.createElement("div");
+  el.className = "dot";
+  el.style.borderColor = border;
+  if (point.name) el.title = point.name;
+  overlay(map, point, el);
+}
+
+// legPath is the leg's line: Google's polylines, or else straight lines
+// through its stops.
+function legPath(leg) {
+  if (leg.path && leg.path.length) {
+    return leg.path.flatMap((p) => google.maps.geometry.encoding.decodePath(p));
+  }
+  return [leg.from, ...(leg.stops || []), leg.to].map((p) => new google.maps.LatLng(p.lat, p.lng));
+}
+
+function drawLeg(map, leg) {
+  const path = legPath(leg);
+  const c = colour(leg);
+  const line = leg.mode === "walk"
+    ? { strokeOpacity: 0, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: c,
+        fillOpacity: 1, strokeOpacity: 0, scale: 2.5 }, offset: "0", repeat: "10px" }] }
+    : { strokeColor: c, strokeOpacity: 0.9, strokeWeight: 6 };
+  new google.maps.Polyline({ map, path, ...line });
+  if (leg.mode !== "walk") {
+    (leg.stops || []).forEach((s) => dot(map, s, c));
+    pin(map, leg.from, leg.line, c);
+  }
+  return path;
+}
+
+function fit(map, path) {
+  const b = new google.maps.LatLngBounds();
+  path.forEach((p) => b.extend(p));
+  map.fitBounds(b, 40);
+}
+
+function render(route) {
+  document.getElementById("message").hidden = true;
+  document.getElementById("map").hidden = false;
+  document.getElementById("sheet").hidden = false;
+  const map = new google.maps.Map(document.getElementById("map"), {
+    center: route.from, zoom: 14, disableDefaultUI: true, zoomControl: true,
+    clickableIcons: false, gestureHandling: "greedy",
+  });
+
+  const all = [];
+  const list = document.getElementById("legs");
+  route.legs.forEach((leg) => {
+    const path = drawLeg(map, leg);
+    all.push(...path);
+    const li = document.createElement("li");
+    const time = document.createElement("span");
+    time.className = "time";
+    time.textContent = leg.start;
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.background = colour(leg);
+    const text = document.createElement("span");
+    text.textContent = describe(leg);
+    li.append(time, swatch, text);
+    li.addEventListener("click", () => fit(map, path));
+    list.append(li);
+  });
+  pin(map, route.from, "Start", "#202124");
+  pin(map, route.to, "End", "#202124");
+  all.push(new google.maps.LatLng(route.from.lat, route.from.lng), new google.maps.LatLng(route.to.lat, route.to.lng));
+  fit(map, all);
+
+  document.getElementById("summary").textContent =
+    "Leave " + route.leave + " · arrive " + route.arrive + " (by " + route.arrive_by + ")";
+}
+
+const routeLoaded = fetchRoute();
+
+// The Maps JavaScript API calls this once it has loaded.
+window.initMap = async () => {
+  try {
+    render(await routeLoaded);
+  } catch (err) {
+    showMessage(err.message);
+  }
+};
+routeLoaded.catch((err) => showMessage(err.message));
+</script>
+<script async src="https://maps.googleapis.com/maps/api/js?key={{.BrowserKey}}&libraries=geometry&loading=async&callback=initMap"></script>
+</body>
+</html>

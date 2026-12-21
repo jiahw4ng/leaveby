@@ -15,14 +15,19 @@ import (
 var _ core.Router = (*Client)(nil)
 
 // fieldMask is every response field LeaveBy reads, and nothing billed above
-// the Compute Routes Essentials SKU. Polylines are left out: LeaveBy draws no
-// maps, and Google's terms forbid showing its routes on a non-Google map.
+// the Compute Routes Essentials SKU. Polylines are added only for the route
+// map (Client.Polylines).
 const fieldMask = "routes.legs.steps.travelMode," +
 	"routes.legs.steps.distanceMeters," +
 	"routes.legs.steps.staticDuration," +
 	"routes.legs.steps.startLocation," +
 	"routes.legs.steps.endLocation," +
 	"routes.legs.steps.transitDetails"
+
+// polylineField adds each step's line, drawn by the route map. Google's terms
+// allow it on a Google map only, and it may move requests to a higher SKU:
+// check the Routes API billing page before turning it on.
+const polylineField = "routes.legs.steps.polyline.encodedPolyline"
 
 const (
 	fieldMaskHeader = "X-Goog-FieldMask"
@@ -39,11 +44,19 @@ func (c *Client) Plan(ctx context.Context, q core.Query) ([]core.Itinerary, erro
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	c.calls.Add(1)
-	resp, err := c.routes.ComputeRoutes(callctx.SetHeaders(ctx, fieldMaskHeader, fieldMask), request(q))
+	resp, err := c.routes.ComputeRoutes(callctx.SetHeaders(ctx, fieldMaskHeader, c.fieldMask()), request(q))
 	if err != nil {
 		return nil, fmt.Errorf("google computeRoutes: %w", err)
 	}
 	return toItineraries(resp, q), nil
+}
+
+// fieldMask is the response fields to ask for.
+func (c *Client) fieldMask() string {
+	if c.Polylines {
+		return fieldMask + "," + polylineField
+	}
+	return fieldMask
 }
 
 // request builds the computeRoutes request for q.

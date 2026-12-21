@@ -25,6 +25,10 @@ const (
 
 // Client plans routes with Google Routes API. It is safe for concurrent use.
 type Client struct {
+	// Polylines asks Google for each step's line, which fills core.Leg.Path
+	// for the route map. Set it before the first Plan.
+	Polylines bool
+
 	routes *routing.RoutesClient
 	calls  atomic.Int64
 }
