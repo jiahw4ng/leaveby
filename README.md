@@ -38,7 +38,8 @@ You need Go 1.26 or later, Docker, and these credentials:
 | `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` | A [OneMap](https://www.onemap.gov.sg/apidocs/) account |
 
 The route map is optional. It needs `MAP_URL`, its public `https://` address,
-and `GOOGLE_MAPS_BROWSER_KEY`, a Maps JavaScript API key; see
+and `GOOGLE_MAPS_BROWSER_KEY`, a Maps JavaScript API key. To run it on your
+machine, see [docs/development.md](docs/development.md); on a server,
 [docs/deploy.md](docs/deploy.md#route-map-optional).
 
 1. Create `.env` in the project root. Git ignores it.
@@ -88,10 +89,9 @@ The store tests start a throwaway Postgres, so Docker must be running.
 
 The route map is a React app in `frontend/`. Its build is committed, so the
 Go build needs no Node; after changing it, run `make web` and commit
-`internal/web/dist`. To work on it outside Telegram, put a Maps JavaScript
-API key in `frontend/.env.local` as `VITE_MAPS_KEY=...`, run
-`cd frontend && npm install && npm run dev`, and open
-`http://localhost:5173/?sample`, which draws a made-up trip.
+`internal/web/dist`. [docs/development.md](docs/development.md) covers the
+whole local setup: the tunnel Telegram needs, the dev loop for the map in a
+browser and in Telegram, and fixes for common problems.
 
 ## How it works
 
@@ -118,6 +118,8 @@ and backups.
 
 ## More documentation
 
+- [Local development](docs/development.md): running the bot and the route map on your machine
+- [Deploy](docs/deploy.md): running it on a server
 - [Design](<docs/LeaveBy design.md>): architecture, algorithms, data model and API findings
 - [Use cases](<docs/LeaveBy use cases.md>)
 - [User stories](<docs/LeaveBy user stories.md>)
