@@ -5,6 +5,10 @@
 //
 // The route comes from Google, and Google's terms allow drawing it on a
 // Google map only, so the page uses the Maps JavaScript API.
+//
+// The page is a React app in frontend/, built into dist/ with
+// `make web`. The build is committed, so the Go build needs no Node, and
+// `make web-check` fails when it is out of date.
 package web
 
 import (
@@ -12,6 +16,7 @@ import (
 	"embed"
 	"errors"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,10 +47,28 @@ type Server struct {
 	Log        *slog.Logger // nil means slog.Default()
 }
 
-//go:embed map.html
-var files embed.FS
+//go:embed dist
+var dist embed.FS
 
-var mapPage = template.Must(template.ParseFS(files, "map.html"))
+// mapPage is the built app's page, with the browser key filled in when
+// it is served.
+var mapPage = template.Must(template.ParseFS(dist, "dist/index.html"))
+
+// assets are the app's scripts and styles. Their names carry a hash of
+// their content, so browsers may keep them for good.
+var assets = func() http.Handler {
+	sub, err := fs.Sub(dist, "dist")
+	if err != nil {
+		panic(err)
+	}
+	files := http.FileServerFS(sub)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := fs.Stat(sub, strings.TrimPrefix(r.URL.Path, "/")); err == nil {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
+}()
 
 // authScheme prefixes the launch data in the Authorization header.
 const authScheme = "tma "
@@ -56,6 +79,7 @@ func (s *Server) Handler() http.Handler {
 	r.Use(middleware.Recoverer, s.logRequests)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	r.Get("/map", s.page)
+	r.Get("/assets/*", assets.ServeHTTP)
 	r.Get("/api/route", s.route)
 	return r
 }

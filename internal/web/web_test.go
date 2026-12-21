@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 	"time"
 
@@ -145,7 +146,23 @@ func TestMapPage(t *testing.T) {
 	require.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 	body := rec.Body.String()
 	require.Contains(t, body, "telegram-web-app.js")
-	require.Contains(t, body, "maps/api/js?key=browser-key%26x&libraries=geometry", "the key, escaped for the URL")
+	require.Contains(t, body, `<meta name="maps-key" content="browser-key&amp;x">`, "the key, escaped")
+}
+
+func TestAssets(t *testing.T) {
+	h := newServer(fakeRoutes{})
+	page := get(t, h, "/map?m=7", "").Body.String()
+	src := regexp.MustCompile(`src="(/assets/[^"]+\.js)"`).FindStringSubmatch(page)
+	require.NotNil(t, src, "the page loads its script from /assets/")
+
+	rec := get(t, h, src[1], "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "javascript")
+	require.Contains(t, rec.Header().Get("Cache-Control"), "immutable")
+
+	rec = get(t, h, "/assets/missing.js", "")
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.Empty(t, rec.Header().Get("Cache-Control"), "a miss is not cached for good")
 }
 
 func TestServe_StopsWhenCancelled(t *testing.T) {
@@ -173,7 +190,7 @@ func TestServe_StopsWhenCancelled(t *testing.T) {
 	}
 }
 
-// The JSON field names are what map.html reads.
+// The JSON field names are what frontend/src/types.ts reads.
 func TestRoute_FieldNames(t *testing.T) {
 	rec := get(t, newServer(fakeRoutes{}), "/api/route?m=7", "tma "+goodData)
 	var got map[string]any

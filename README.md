@@ -77,13 +77,21 @@ This calls the live Google and OneMap APIs, so it uses your Google quota.
 ```sh
 make tools     # install the pinned golangci-lint and sqlc
 make test      # run the tests
-make check     # everything CI runs: generated code, formatting, lint, race tests
+make check     # everything CI runs: generated code, formatting, lint, race tests, the map app
 make gen       # regenerate the store code after changing SQL or migrations
+make web       # rebuild the route map app into internal/web/dist (needs Node 22)
 make lta-data  # refresh the embedded bus, station, fare and holiday data
 ```
 
 The store tests start a throwaway Postgres, so Docker must be running.
 `make help` lists every target.
+
+The route map is a React app in `frontend/`. Its build is committed, so the
+Go build needs no Node; after changing it, run `make web` and commit
+`internal/web/dist`. To work on it outside Telegram, put a Maps JavaScript
+API key in `frontend/.env.local` as `VITE_MAPS_KEY=...`, run
+`cd frontend && npm install && npm run dev`, and open
+`http://localhost:5173/?sample`, which draws a made-up trip.
 
 ## How it works
 
@@ -100,6 +108,7 @@ too, so a restart doesn't lose alerts.
 | `internal/google`, `internal/onemap`, `internal/lta` | Routing, place search, and live bus and train data |
 | `internal/transitdata`, `internal/fares` | Embedded LTA stops, stations and fare tables |
 | `internal/store`, `migrations` | Postgres storage, with sqlc and goose |
+| `internal/web`, `frontend` | The route map Mini App: its server, and its React app |
 
 ## Deploy
 

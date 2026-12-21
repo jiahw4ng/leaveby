@@ -1,0 +1,129 @@
+/* Telegram sets the --tg-theme-* colours; the fallbacks are for a browser. */
+:root {
+  --bg: var(--tg-theme-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #1f1f1f);
+  --hint: var(--tg-theme-hint-color, #6b6b6b);
+  --sheet: var(--tg-theme-secondary-bg-color, #f3f3f3);
+  --selected: rgba(127, 127, 127, 0.14);
+  --end: #d93025;
+  color-scheme: light;
+}
+:root[data-scheme="dark"] {
+  --bg: var(--tg-theme-bg-color, #17181a);
+  --text: var(--tg-theme-text-color, #e8eaed);
+  --hint: var(--tg-theme-hint-color, #9aa0a6);
+  --sheet: var(--tg-theme-secondary-bg-color, #202124);
+  --end: #f28b82;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+#root { display: flex; flex-direction: column; }
+
+.message { margin: 0; padding: 32px 16px; text-align: center; color: var(--hint); }
+
+.map { flex: 1; min-height: 50%; }
+
+/* The button that zooms back out to the whole route. */
+.recentre {
+  display: grid; place-items: center;
+  width: 40px; height: 40px; margin: 0 12px 28px;
+  border: 0; border-radius: 12px;
+  background: var(--bg); color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+/* Labels on the map. A label's box is the point itself; its children sit
+   around it. Only tappable labels take taps, so the rest never get in the
+   way of panning. */
+.map-label { position: absolute; width: 0; height: 0; pointer-events: none; }
+.map-label.tappable > * { pointer-events: auto; cursor: pointer; }
+.map-label > * { position: absolute; left: 0; top: 0; transition: opacity 0.15s; }
+.map-label .dimmed { opacity: 0.35; }
+
+.node, .stop, .endpoint { border-radius: 50%; transform: translate(-50%, -50%); }
+.node {
+  width: 14px; height: 14px; background: #fff; border: 3px solid;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.stop { width: 9px; height: 9px; background: #fff; border: 2px solid; }
+.endpoint {
+  width: 18px; height: 18px; border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.endpoint.start { background: #202124; }
+.endpoint.end { background: #d93025; }
+
+.chip {
+  padding: 4px 7px; border-radius: 7px;
+  color: #fff; font: 700 12px/1.1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  white-space: nowrap; letter-spacing: 0.02em;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+/* The tail, in the chip's own colour, points at the spot. */
+.chip::before {
+  content: ""; position: absolute; width: 8px; height: 8px;
+  background: inherit; border-radius: 1px;
+}
+.chip.beside { transform: translate(14px, -50%); }
+.chip.beside::before { left: -3px; top: 50%; transform: translateY(-50%) rotate(45deg); }
+.chip.above { transform: translate(-50%, calc(-100% - 14px)); }
+.chip.above::before { bottom: -3px; left: 50%; transform: translateX(-50%) rotate(45deg); }
+.chip.start { background: #202124; }
+.chip.end { background: #d93025; }
+
+/* The sheet under the map. It overlaps the map a little, so its rounded
+   corners sit on the map. */
+.sheet {
+  position: relative; z-index: 1;
+  max-height: 45%; overflow-y: auto;
+  margin-top: -16px;
+  padding: 16px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--sheet);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.12);
+}
+.summary { margin-bottom: 12px; }
+.summary .times { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.summary .duration { margin-left: 8px; font-size: 15px; font-weight: 500; color: var(--hint); }
+.summary .hint { color: var(--hint); font-size: 14px; }
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.leg > button, .leg > div {
+  display: grid; grid-template-columns: 3em 16px 1fr; column-gap: 10px;
+  width: 100%; margin: 0; padding: 0 6px;
+  border: 0; border-radius: 10px; background: none;
+  color: inherit; font: inherit; text-align: left;
+  transition: background 0.15s, opacity 0.15s;
+}
+.leg > button { cursor: pointer; }
+.leg.selected > button { background: var(--selected); }
+.leg.dimmed > button { opacity: 0.5; }
+
+.leg .time { padding-top: 2px; color: var(--hint); font-variant-numeric: tabular-nums; }
+
+/* Each leg's dot, and its track down to the next leg's. */
+.rail { display: flex; flex-direction: column; align-items: center; }
+.rail .dot {
+  flex: none; width: 14px; height: 14px; margin-top: 4px;
+  border: 3px solid; border-radius: 50%; background: var(--sheet);
+}
+.rail .dot.end { border-color: var(--end); background: var(--end); }
+.rail .track { flex: 1; width: 4px; margin: 2px 0; border-radius: 2px; background: currentColor; }
+.leg.walk .rail .track { width: 0; background: none; border-left: 4px dotted currentColor; border-radius: 0; }
+
+.leg .body { padding: 2px 0 16px; min-width: 0; }
+.leg.arrive .body { padding-bottom: 4px; }
+.leg .badge {
+  display: inline-block; margin-bottom: 3px; padding: 2px 6px; border-radius: 5px;
+  color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+}
+.leg .title { display: block; font-weight: 600; }
+.leg .detail { display: block; color: var(--hint); font-size: 13px; }
