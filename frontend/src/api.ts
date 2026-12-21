@@ -5,9 +5,6 @@ import type { Route } from "./types";
 // on, sending Telegram's signed launch data so the bot knows whose it is.
 // Its errors are messages to show the user.
 export async function fetchRoute(): Promise<Route> {
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has("sample")) {
-    return (await import("./sampleRoute")).sampleRoute;
-  }
   if (!tg || !tg.initData) {
     throw new Error("Open this map from the 🗺 Map button in the LeaveBy chat.");
   }
@@ -21,9 +18,8 @@ export async function fetchRoute(): Promise<Route> {
   return res.json();
 }
 
-// mapsKey is the Maps JavaScript API key: the bot writes it into the page;
-// `npm run dev` reads VITE_MAPS_KEY from .env.local instead.
+// mapsKey is the Maps JavaScript API key, which the bot writes into the
+// page.
 export function mapsKey(): string {
-  if (import.meta.env.DEV) return import.meta.env.VITE_MAPS_KEY ?? "";
   return document.querySelector<HTMLMetaElement>('meta[name="maps-key"]')?.content ?? "";
 }

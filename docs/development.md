@@ -46,15 +46,11 @@ The last command adds the DNS record, so you don't make one.
 
 In Google Cloud, enable the **Maps JavaScript API** and create an API key
 for the browser, separate from `GOOGLE_MAPS_API_KEY`. Restrict it to
-the Maps JavaScript API, and to these **Websites**:
+the Maps JavaScript API, and to this **Website**:
 
 ```
 https://leaveby-dev.example.com/*
-http://localhost:5173/*
 ```
-
-The second one is for working on the map's design with `npm run dev` (see
-below).
 
 ### 4. Settings
 
@@ -63,12 +59,6 @@ Add to `.env`:
 ```sh
 MAP_URL=https://leaveby-dev.example.com
 GOOGLE_MAPS_BROWSER_KEY=<the browser key>
-```
-
-And to `frontend/.env.local`, which git ignores:
-
-```sh
-VITE_MAPS_KEY=<the same browser key>
 ```
 
 ### 5. Tools
@@ -110,26 +100,8 @@ make try FROM="Bartley MRT" TO="Oasis LRT" ARRIVE=13:00 ARGS=-tomorrow
 
 ## Working on the route map (React, `frontend/`)
 
-There are two loops: a fast one in a desktop browser, and a real one in
-Telegram.
-
-**In a browser, for design.** This needs no bot, tunnel or Telegram:
-
-```sh
-cd frontend
-npm install        # first time, and after package.json changes
-npm run dev
-```
-
-Open `http://localhost:5173/?sample`. It draws a made-up trip
-(`src/sampleRoute.ts`) and reloads as you save. Use the browser's device
-toolbar to see it at phone size, and switch the system to dark mode to see
-the dark map. `?sample` works only in `npm run dev`; the real page always
-asks the bot for the route.
-
-**In Telegram, with real routes.** The bot serves the map from
-`internal/web/dist`, which is built into its binary. So after changing the
-app:
+The bot serves the map from `internal/web/dist`, which is built into its
+binary. So after changing the app:
 
 ```sh
 make web           # build frontend/ into internal/web/dist
@@ -170,4 +142,3 @@ tests with its build up to date. `make test` alone runs only the Go tests;
 | The map says "This map has expired" | Telegram's launch data is old: close the map and tap 🗺 Map again |
 | The map says "This route is no longer shown in the chat" | The chat has moved on (Back, another route, an alert or another command): plan again |
 | Your map changes don't show in Telegram | Run `make web`, then restart the bot |
-| `npm run dev` shows "For development purposes only" and ignores the map's styles | `VITE_MAPS_KEY` is missing from `frontend/.env.local`, or the key isn't allowed for `http://localhost:5173/*` |

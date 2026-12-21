@@ -1,3 +1,4 @@
+import Box from "@mui/material/Box";
 import { useMap } from "@vis.gl/react-google-maps";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -13,13 +14,14 @@ type Props = {
 };
 
 // MapLabel draws HTML at a point on the map. It is an OverlayView, which,
-// unlike an AdvancedMarker, needs no map ID. Its children are placed
-// relative to the point, which is the label's top-left corner.
+// unlike an AdvancedMarker, needs no map ID. The label's box is the point
+// itself: each child starts at its top-left corner, so a child centres
+// itself on the point or sits beside it with a transform.
 export function MapLabel({ position, zIndex = 0, onClick, children }: Props) {
   const map = useMap();
   const [el] = useState(() => {
     const div = document.createElement("div");
-    div.className = "map-label";
+    Object.assign(div.style, { position: "absolute", width: "0", height: "0", pointerEvents: "none" });
     return div;
   });
 
@@ -29,12 +31,8 @@ export function MapLabel({ position, zIndex = 0, onClick, children }: Props) {
 
   useEffect(() => {
     if (!onClick) return;
-    el.classList.add("tappable");
     el.addEventListener("click", onClick);
-    return () => {
-      el.classList.remove("tappable");
-      el.removeEventListener("click", onClick);
-    };
+    return () => el.removeEventListener("click", onClick);
   }, [el, onClick]);
 
   useEffect(() => {
@@ -55,5 +53,21 @@ export function MapLabel({ position, zIndex = 0, onClick, children }: Props) {
     return () => o.setMap(null);
   }, [map, el, position.lat, position.lng]);
 
-  return createPortal(children, el);
+  return createPortal(
+    <Box
+      sx={{
+        "& > *": {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          transition: "opacity 0.15s",
+          pointerEvents: onClick ? "auto" : "none",
+          cursor: onClick ? "pointer" : undefined,
+        },
+      }}
+    >
+      {children}
+    </Box>,
+    el,
+  );
 }

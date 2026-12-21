@@ -1,7 +1,12 @@
+import Box from "@mui/material/Box";
+import IconButton from "@mui/material/IconButton";
+import Paper from "@mui/material/Paper";
+import SvgIcon from "@mui/material/SvgIcon";
 import { ControlPosition, Map, MapControl, Polyline, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { badge, colour, textColour, type Scheme } from "../legs";
 import { darkStyle, lightStyle } from "../mapStyles";
+import { font } from "../theme";
 import type { Leg, Point, Route } from "../types";
 import { placeLabels, type Label } from "../placement";
 import { MapLabel } from "./MapLabel";
@@ -24,13 +29,17 @@ const stopsZoom = 14;
 // beside them.
 const fitPadding = { top: 56, right: 72, bottom: 32, left: 40 };
 
+// The fill inside the circles that mark stops: dark on a dark map, so a
+// white bus's rings still show.
+const nodeFill = { light: "#ffffff", dark: "#1f2125" };
+
 export function RouteMap({ route, scheme, selected, onSelect }: Props) {
   const paths = useLegPaths(route);
   const [recentred, setRecentred] = useState(0);
 
   return (
     <Map
-      className="map"
+      style={{ flex: 1, minHeight: "50%" }}
       defaultCenter={route.from}
       defaultZoom={14}
       disableDefaultUI
@@ -57,22 +66,21 @@ export function RouteMap({ route, scheme, selected, onSelect }: Props) {
       )}
       <LegMarks route={route} scheme={scheme} selected={selected} onSelect={onSelect} />
       <MapControl position={ControlPosition.RIGHT_BOTTOM}>
-        <button
-          className="recentre"
-          aria-label="Show the whole route"
-          title="Show the whole route"
-          onClick={() => {
-            onSelect(null);
-            setRecentred((n) => n + 1);
-          }}
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M5 15H3v4a2 2 0 0 0 2 2h4v-2H5v-4zM5 5h4V3H5a2 2 0 0 0-2 2v4h2V5zm14-2h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
-            />
-          </svg>
-        </button>
+        <Paper elevation={3} sx={{ m: "0 12px 28px", borderRadius: "12px", bgcolor: "background.default" }}>
+          <IconButton
+            aria-label="Show the whole route"
+            title="Show the whole route"
+            sx={{ width: "40px", height: "40px", borderRadius: "12px", color: "text.primary" }}
+            onClick={() => {
+              onSelect(null);
+              setRecentred((n) => n + 1);
+            }}
+          >
+            <SvgIcon sx={{ fontSize: "20px" }}>
+              <path d="M5 15H3v4a2 2 0 0 0 2 2h4v-2H5v-4zM5 5h4V3H5a2 2 0 0 0-2 2v4h2V5zm14-2h-4v2h4v4h2V5a2 2 0 0 0-2-2zm0 16h-4v2h4a2 2 0 0 0 2-2v-4h-2v4zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
+            </SvgIcon>
+          </IconButton>
+        </Paper>
       </MapControl>
     </Map>
   );
@@ -164,27 +172,39 @@ function LegMarks({ route, scheme, selected, onSelect }: Props) {
       {route.legs.map((leg, i) => {
         if (leg.mode === "walk") return null;
         const c = colour(leg, scheme);
-        const dimmed = selected !== null && selected !== i;
+        const opacity = selected !== null && selected !== i ? 0.35 : 1;
         const lift = selected === i ? 10 : 0;
         const showStops = selected === i || (selected === null && zoom >= stopsZoom);
-        const cls = dimmed ? " dimmed" : "";
+        // Circles mark stops: a ring where a ride boards or alights, a
+        // smaller one for each stop it passes.
+        const ring = {
+          width: "14px",
+          height: "14px",
+          border: "3px solid",
+          borderColor: c,
+          borderRadius: "50%",
+          bgcolor: nodeFill[scheme],
+          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.35)",
+          transform: "translate(-50%, -50%)",
+          opacity,
+        };
         return (
           <Fragment key={i}>
             {showStops &&
               (leg.stops ?? []).map((s, j) => (
                 <MapLabel key={j} position={s} zIndex={1 + lift}>
-                  <div className={"stop" + cls} style={{ borderColor: c }} title={s.name} />
+                  <Box sx={{ ...ring, width: "9px", height: "9px", borderWidth: "2px", boxShadow: "none" }} title={s.name} />
                 </MapLabel>
               ))}
             <MapLabel position={leg.to} zIndex={2 + lift}>
-              <div className={"node" + cls} style={{ borderColor: c }} title={leg.to.name} />
+              <Box sx={ring} title={leg.to.name} />
             </MapLabel>
             <MapLabel position={leg.from} zIndex={3 + lift} onClick={() => onSelect(i)}>
-              <div className={"node" + cls} style={{ borderColor: c }} title={leg.from.name} />
+              <Box sx={ring} title={leg.from.name} />
               {shown.has(i) && (
-                <div className={"chip beside" + cls} style={{ background: c, color: textColour(leg, scheme) }} title={leg.from.name}>
+                <Box sx={{ ...badgeSx, bgcolor: c, color: textColour(leg, scheme), opacity }} title={leg.from.name}>
                   {badge(leg)}
-                </div>
+                </Box>
               )}
             </MapLabel>
           </Fragment>
@@ -196,12 +216,39 @@ function LegMarks({ route, scheme, selected, onSelect }: Props) {
   );
 }
 
+// badgeSx is a ride's badge beside where it boards, its tail pointing at
+// the spot. placeLabels in placement.ts assumes this size and gap.
+const badgeSx = {
+  p: "4px 7px",
+  borderRadius: "7px",
+  font: `700 12px/1.1 ${font}`,
+  whiteSpace: "nowrap",
+  letterSpacing: "0.02em",
+  boxShadow: "0 1px 4px rgba(0, 0, 0, 0.35)",
+  transform: "translate(14px, -50%)",
+  "&::before": {
+    content: '""',
+    position: "absolute",
+    left: "-3px",
+    top: "50%",
+    width: "8px",
+    height: "8px",
+    borderRadius: "1px",
+    background: "inherit",
+    transform: "translateY(-50%) rotate(45deg)",
+  },
+};
+
+// Endpoint is Start's or End's pin, its tip on the spot.
 function Endpoint({ point, kind }: { point: Point; kind: "start" | "end" }) {
   return (
     <MapLabel position={point} zIndex={30}>
-      <div className="endpoint" title={(kind === "start" ? "Start" : "End") + (point.name ? ": " + point.name : "")}>
-        <Pin kind={kind} />
-      </div>
+      <Box
+        sx={{ transform: "translate(-50%, -100%)", lineHeight: 0, filter: "drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))" }}
+        title={(kind === "start" ? "Start" : "End") + (point.name ? ": " + point.name : "")}
+      >
+        <Pin kind={kind} outlined />
+      </Box>
     </MapLabel>
   );
 }

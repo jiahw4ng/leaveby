@@ -1,10 +1,16 @@
+import CircularProgress from "@mui/material/CircularProgress";
+import CssBaseline from "@mui/material/CssBaseline";
+import Stack from "@mui/material/Stack";
+import { ThemeProvider, type Theme } from "@mui/material/styles";
+import Typography from "@mui/material/Typography";
 import { APIProvider } from "@vis.gl/react-google-maps";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { fetchRoute, mapsKey } from "./api";
 import { RouteMap } from "./components/RouteMap";
 import { Sheet } from "./components/Sheet";
 import type { Scheme } from "./legs";
-import { tg } from "./telegram";
+import { tg, type ThemeParams } from "./telegram";
+import { makeTheme } from "./theme";
 import type { Route } from "./types";
 
 declare global {
@@ -20,7 +26,7 @@ type State = { route: Route } | { error: string } | null;
 export function App() {
   const [state, setState] = useState<State>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const scheme = useScheme();
+  const { scheme, theme } = useTelegramTheme();
 
   useEffect(() => {
     fetchRoute().then(
@@ -33,29 +39,44 @@ export function App() {
   // The provider starts loading the Maps API at once, while the route is
   // still being fetched.
   return (
-    <APIProvider apiKey={mapsKey()} libraries={["geometry"]} onError={() => setState({ error: mapFailed })}>
-      {state === null ? (
-        <p className="message">Loading the route…</p>
-      ) : "error" in state ? (
-        <p className="message">{state.error}</p>
-      ) : (
-        <>
-          <RouteMap route={state.route} scheme={scheme} selected={selected} onSelect={setSelected} />
-          <Sheet route={state.route} scheme={scheme} selected={selected} onSelect={setSelected} />
-        </>
-      )}
-    </APIProvider>
+    <ThemeProvider theme={theme}>
+      <CssBaseline enableColorScheme />
+      <APIProvider apiKey={mapsKey()} libraries={["geometry"]} onError={() => setState({ error: mapFailed })}>
+        {state === null ? (
+          <Status loading>Loading the route…</Status>
+        ) : "error" in state ? (
+          <Status>{state.error}</Status>
+        ) : (
+          <>
+            <RouteMap route={state.route} scheme={scheme} selected={selected} onSelect={setSelected} />
+            <Sheet route={state.route} scheme={scheme} selected={selected} onSelect={setSelected} />
+          </>
+        )}
+      </APIProvider>
+    </ThemeProvider>
   );
 }
 
-// useScheme follows Telegram's light or dark theme, or the system's outside
-// Telegram.
-function useScheme(): Scheme {
-  const read = (): Scheme =>
-    tg?.colorScheme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const [scheme, setScheme] = useState(read);
+// Status fills the page with a message while there is no map to show.
+function Status({ loading = false, children }: { loading?: boolean; children: ReactNode }) {
+  return (
+    <Stack sx={{ alignItems: "center", gap: "16px", p: "32px 16px", textAlign: "center" }}>
+      {loading && <CircularProgress size={28} />}
+      <Typography color="text.secondary">{children}</Typography>
+    </Stack>
+  );
+}
+
+// useTelegramTheme follows Telegram's theme: light or dark, and the user's
+// colours. Outside Telegram it follows the system's light or dark.
+function useTelegramTheme(): { scheme: Scheme; theme: Theme } {
+  const read = (): { scheme: Scheme; params: ThemeParams } => ({
+    scheme: tg?.colorScheme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+    params: { ...tg?.themeParams },
+  });
+  const [{ scheme, params }, setState] = useState(read);
   useEffect(() => {
-    const update = () => setScheme(read());
+    const update = () => setState(read());
     const app = tg;
     if (app) {
       app.onEvent("themeChanged", update);
@@ -65,8 +86,6 @@ function useScheme(): Scheme {
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-  useEffect(() => {
-    document.documentElement.dataset.scheme = scheme;
-  }, [scheme]);
-  return scheme;
+  const theme = useMemo(() => makeTheme(scheme, params), [scheme, params]);
+  return { scheme, theme };
 }

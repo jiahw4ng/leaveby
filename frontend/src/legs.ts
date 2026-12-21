@@ -17,8 +17,6 @@ const lines: Record<string, { colour: string; name: string }> = {
 
 export type Scheme = "light" | "dark";
 
-// Buses are black, or white on a dark map, so no bus looks like a train
-// line (the Downtown Line is blue).
 const busColour = { light: "#202124", dark: "#ffffff" };
 const walkColour = { light: "#5f6368", dark: "#9aa0a6" };
 const lrtColour = "#748477";

@@ -11,8 +11,8 @@ export type Label = {
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
-// These match .chip in styles.css, roughly: a chip's height, its gap from
-// its point, and its width per character plus padding.
+// These match badgeSx in components/RouteMap.tsx, roughly: a chip's
+// height, its gap from its point, and its width per character plus padding.
 const chipHeight = 22;
 const gap = 14;
 const charWidth = 7.5;
