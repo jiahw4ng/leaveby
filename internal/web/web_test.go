@@ -33,7 +33,9 @@ var chosen = bot.MapRoute{
 	From:     core.Place{Name: "BARTLEY MRT STATION (CC12)", LatLng: core.LatLng{Lat: 1.3428, Lng: 103.8797}},
 	To:       core.Place{Name: "OASIS LRT STATION (PE6)", LatLng: core.LatLng{Lat: 1.4024, Lng: 103.9126}},
 	ArriveBy: sgt(13, 0),
-	Itinerary: core.Itinerary{Start: sgt(12, 17), End: sgt(12, 55), Legs: []core.Leg{
+	Fare:     core.Fare{Cents: 186, Approx: true},
+	HasFare:  true,
+	Itinerary: core.Itinerary{Start: sgt(12, 17), End: sgt(12, 55), WalkDistance: 499.6, Transfers: 1, Legs: []core.Leg{
 		{
 			Mode: core.LegWalk, From: core.Stop{LatLng: core.LatLng{Lat: 1.3428, Lng: 103.8797}},
 			To: core.Stop{LatLng: core.LatLng{Lat: 1.343, Lng: 103.88}}, Start: sgt(12, 17), End: sgt(12, 20),
@@ -90,6 +92,7 @@ func TestRoute(t *testing.T) {
 		"from": {"name": "BARTLEY MRT STATION (CC12)", "lat": 1.3428, "lng": 103.8797},
 		"to": {"name": "OASIS LRT STATION (PE6)", "lat": 1.4024, "lng": 103.9126},
 		"leave": "12:17", "arrive": "12:55", "arrive_by": "13:00",
+		"walk_m": 500, "transfers": 1, "fare": {"cents": 186, "approx": true},
 		"legs": [
 			{"mode": "walk", "from": {"lat": 1.3428, "lng": 103.8797}, "to": {"lat": 1.343, "lng": 103.88},
 			 "start": "12:17", "end": "12:20", "distance_m": 250, "path": ["a", "b"]},
@@ -195,7 +198,23 @@ func TestRoute_FieldNames(t *testing.T) {
 	rec := get(t, newServer(fakeRoutes{}), "/api/route?m=7", "tma "+goodData)
 	var got map[string]any
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-	require.ElementsMatch(t, []string{"from", "to", "leave", "arrive", "arrive_by", "legs"}, keys(got))
+	require.ElementsMatch(t, []string{"from", "to", "leave", "arrive", "arrive_by", "legs", "walk_m", "transfers", "fare"}, keys(got))
+}
+
+func TestRoute_FareUnknown(t *testing.T) {
+	r := chosen
+	r.HasFare = false
+	rec := get(t, newServer(oneRoute{r}), "/api/route?m=7", "tma "+goodData)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	require.NotContains(t, got, "fare")
+}
+
+// oneRoute has r for every user and message.
+type oneRoute struct{ r bot.MapRoute }
+
+func (o oneRoute) ChosenRoute(context.Context, int64, int) (bot.MapRoute, bool, error) {
+	return o.r, true, nil
 }
 
 func keys(m map[string]any) []string {

@@ -27,4 +27,12 @@ export type Route = {
   arrive: string;
   arrive_by: string;
   legs: Leg[];
+  walk_m: number; // all the walk legs
+  transfers: number;
+  fare?: Fare; // absent when unknown
+};
+
+export type Fare = {
+  cents: number;
+  approx: boolean; // e.g. with an express bus
 };

@@ -54,6 +54,8 @@ func TestMap_ButtonOpensTheChosenRoute(t *testing.T) {
 	require.WithinDuration(t, at(t, "13:00"), r.ArriveBy, 0)
 	require.WithinDuration(t, at(t, "12:17"), r.Itinerary.Start, 0)
 	require.Equal(t, "158", r.Itinerary.Legs[1].RouteShortName)
+	require.True(t, r.HasFare)
+	require.Equal(t, 110, r.Fare.Cents, "the chosen route's fare")
 
 	h.tap("‹ Back")
 	h.tap("2")

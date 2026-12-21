@@ -5,7 +5,11 @@
   --hint: var(--tg-theme-hint-color, #6b6b6b);
   --sheet: var(--tg-theme-secondary-bg-color, #f3f3f3);
   --selected: rgba(127, 127, 127, 0.14);
+  --node-fill: #ffffff; /* inside the circles that mark stops */
+  --start: #188038;
+  --start-dot: #0d5323;
   --end: #d93025;
+  --end-dot: #8c1d18;
   color-scheme: light;
 }
 :root[data-scheme="dark"] {
@@ -13,7 +17,7 @@
   --text: var(--tg-theme-text-color, #e8eaed);
   --hint: var(--tg-theme-hint-color, #9aa0a6);
   --sheet: var(--tg-theme-secondary-bg-color, #202124);
-  --end: #f28b82;
+  --node-fill: #1f2125; /* so a white bus's rings still show */
   color-scheme: dark;
 }
 
@@ -48,18 +52,21 @@ body {
 .map-label > * { position: absolute; left: 0; top: 0; transition: opacity 0.15s; }
 .map-label .dimmed { opacity: 0.35; }
 
-.node, .stop, .endpoint { border-radius: 50%; transform: translate(-50%, -50%); }
-.node {
-  width: 14px; height: 14px; background: #fff; border: 3px solid;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-}
-.stop { width: 9px; height: 9px; background: #fff; border: 2px solid; }
-.endpoint {
-  width: 18px; height: 18px; border: 3px solid #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-}
-.endpoint.start { background: #202124; }
-.endpoint.end { background: #d93025; }
+/* Circles mark stops: a ring where a ride boards or alights, a dot for
+   each stop it passes. */
+.node, .stop { border-radius: 50%; transform: translate(-50%, -50%); background: var(--node-fill); }
+.node { width: 14px; height: 14px; border: 3px solid; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+.stop { width: 9px; height: 9px; border: 2px solid; }
+
+/* Start and End are pins, their tips on the spot. */
+.endpoint { transform: translate(-50%, -100%); line-height: 0; }
+.pin { display: block; overflow: visible; }
+.endpoint .pin { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
+.pin-body { stroke: #fff; stroke-width: 1.5; }
+.pin.start .pin-body { fill: var(--start); }
+.pin.start .pin-dot { fill: var(--start-dot); }
+.pin.end .pin-body { fill: var(--end); }
+.pin.end .pin-dot { fill: var(--end-dot); }
 
 .chip {
   padding: 4px 7px; border-radius: 7px;
@@ -74,10 +81,6 @@ body {
 }
 .chip.beside { transform: translate(14px, -50%); }
 .chip.beside::before { left: -3px; top: 50%; transform: translateY(-50%) rotate(45deg); }
-.chip.above { transform: translate(-50%, calc(-100% - 14px)); }
-.chip.above::before { bottom: -3px; left: 50%; transform: translateX(-50%) rotate(45deg); }
-.chip.start { background: #202124; }
-.chip.end { background: #d93025; }
 
 /* The sheet under the map. It overlaps the map a little, so its rounded
    corners sit on the map. */
@@ -94,6 +97,12 @@ body {
 .summary .times { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .summary .duration { margin-left: 8px; font-size: 15px; font-weight: 500; color: var(--hint); }
 .summary .hint { color: var(--hint); font-size: 14px; }
+.summary .facts {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none;
+}
+.summary .facts li {
+  padding: 3px 9px; border-radius: 999px; background: var(--selected); font-size: 13px; font-weight: 500;
+}
 
 .timeline { list-style: none; margin: 0; padding: 0; }
 .leg > button, .leg > div {
@@ -115,12 +124,14 @@ body {
   flex: none; width: 14px; height: 14px; margin-top: 4px;
   border: 3px solid; border-radius: 50%; background: var(--sheet);
 }
-.rail .dot.end { border-color: var(--end); background: var(--end); }
+.endpoint-row .rail { padding-top: 2px; }
+.endpoint-row .pin-body { stroke: none; }
 .rail .track { flex: 1; width: 4px; margin: 2px 0; border-radius: 2px; background: currentColor; }
 .leg.walk .rail .track { width: 0; background: none; border-left: 4px dotted currentColor; border-radius: 0; }
 
 .leg .body { padding: 2px 0 16px; min-width: 0; }
-.leg.arrive .body { padding-bottom: 4px; }
+.endpoint-row .body { padding-bottom: 10px; }
+.endpoint-row:last-child .body { padding-bottom: 4px; }
 .leg .badge {
   display: inline-block; margin-bottom: 3px; padding: 2px 6px; border-radius: 5px;
   color: #fff; font-size: 12px; font-weight: 700; letter-spacing: 0.02em;

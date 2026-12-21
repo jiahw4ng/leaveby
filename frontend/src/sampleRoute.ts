@@ -10,18 +10,31 @@ export const sampleRoute: Route = {
   leave: "12:17",
   arrive: "12:55",
   arrive_by: "13:00",
+  walk_m: 360,
+  transfers: 2,
+  fare: { cents: 186, approx: false },
   legs: [
     {
-      mode: "mrt", line: "CC",
-      from: { name: "Bartley", lat: 1.3428, lng: 103.8797 },
-      to: { name: "Serangoon", lat: 1.3497, lng: 103.8737 },
-      start: "12:17", end: "12:21", distance_m: 1100,
+      mode: "walk",
+      from: { lat: 1.3428, lng: 103.8797 },
+      to: { name: "Bartley Stn Exit A", lat: 1.3423, lng: 103.8790 },
+      start: "12:17", end: "12:19", distance_m: 90,
+    },
+    {
+      mode: "bus", line: "158",
+      from: { name: "Bartley Stn Exit A", lat: 1.3423, lng: 103.8790 },
+      to: { name: "Serangoon Stn Exit H", lat: 1.3505, lng: 103.8728 },
+      stops: [
+        { name: "Bartley Sec Sch", lat: 1.3448, lng: 103.8771 },
+        { name: "Blk 201", lat: 1.3476, lng: 103.8749 },
+      ],
+      start: "12:19", end: "12:23", distance_m: 1300,
     },
     {
       mode: "walk",
-      from: { lat: 1.3497, lng: 103.8737 },
+      from: { lat: 1.3505, lng: 103.8728 },
       to: { name: "Serangoon", lat: 1.3501, lng: 103.8732 },
-      start: "12:21", end: "12:25", distance_m: 180,
+      start: "12:23", end: "12:25", distance_m: 110,
     },
     {
       mode: "mrt", line: "NE",

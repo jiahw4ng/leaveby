@@ -1,10 +1,11 @@
 import { ControlPosition, Map, MapControl, Polyline, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { badge, colour, type Scheme } from "../legs";
+import { badge, colour, textColour, type Scheme } from "../legs";
 import { darkStyle, lightStyle } from "../mapStyles";
 import type { Leg, Point, Route } from "../types";
 import { placeLabels, type Label } from "../placement";
 import { MapLabel } from "./MapLabel";
+import { Pin } from "./Pin";
 
 type LatLng = google.maps.LatLngLiteral;
 
@@ -19,8 +20,9 @@ type Props = {
 // hidden unless the ride is selected.
 const stopsZoom = 14;
 
-// fitPadding leaves room for the labels drawn above and beside points.
-const fitPadding = { top: 72, right: 72, bottom: 32, left: 40 };
+// fitPadding leaves room for the pins standing on points and the badges
+// beside them.
+const fitPadding = { top: 56, right: 72, bottom: 32, left: 40 };
 
 export function RouteMap({ route, scheme, selected, onSelect }: Props) {
   const paths = useLegPaths(route);
@@ -138,7 +140,7 @@ function LegLine({ leg, path, scheme, state, onClick }: {
   );
 }
 
-// LegMarks labels the route: Start and End, a badge where each ride
+// LegMarks labels the route: pins at Start and End, a badge where each ride
 // boards, a ring where it alights, and its stops in between. A badge that
 // would cover another is left out until the map is zoomed in enough; its
 // ring still marks the spot.
@@ -149,8 +151,8 @@ function LegMarks({ route, scheme, selected, onSelect }: Props) {
     const rides = route.legs.flatMap((leg, i) => (leg.mode === "walk" ? [] : [i]));
     const order = selected === null ? rides : [selected, ...rides.filter((i) => i !== selected)];
     const labels: Label[] = [
-      { at: route.from, side: "above", text: "Start", always: true },
-      { at: route.to, side: "above", text: "End", always: true },
+      { at: route.from, side: "pin", always: true },
+      { at: route.to, side: "pin", always: true },
       ...order.map((i): Label => ({ at: route.legs[i].from, side: "beside", text: badge(route.legs[i]), always: i === selected })),
     ];
     const fits = placeLabels(labels, zoom);
@@ -180,7 +182,7 @@ function LegMarks({ route, scheme, selected, onSelect }: Props) {
             <MapLabel position={leg.from} zIndex={3 + lift} onClick={() => onSelect(i)}>
               <div className={"node" + cls} style={{ borderColor: c }} title={leg.from.name} />
               {shown.has(i) && (
-                <div className={"chip beside" + cls} style={{ background: c }} title={leg.from.name}>
+                <div className={"chip beside" + cls} style={{ background: c, color: textColour(leg, scheme) }} title={leg.from.name}>
                   {badge(leg)}
                 </div>
               )}
@@ -197,9 +199,8 @@ function LegMarks({ route, scheme, selected, onSelect }: Props) {
 function Endpoint({ point, kind }: { point: Point; kind: "start" | "end" }) {
   return (
     <MapLabel position={point} zIndex={30}>
-      <div className={"endpoint " + kind} />
-      <div className={"chip above " + kind} title={point.name}>
-        {kind === "start" ? "Start" : "End"}
+      <div className="endpoint" title={(kind === "start" ? "Start" : "End") + (point.name ? ": " + point.name : "")}>
+        <Pin kind={kind} />
       </div>
     </MapLabel>
   );

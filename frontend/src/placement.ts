@@ -1,11 +1,11 @@
 import type { Point } from "./types";
 
-// A Label is a chip drawn by a point: above it (Start and End) or beside
-// it (a ride's badge).
+// A Label is drawn at a point: a pin standing on it (Start and End), or a
+// chip beside it (a ride's badge).
 export type Label = {
   at: Point;
-  side: "above" | "beside";
-  text: string;
+  side: "pin" | "beside";
+  text?: string; // a chip's
   always?: boolean; // shown even if it overlaps
 };
 
@@ -18,6 +18,9 @@ const gap = 14;
 const charWidth = 7.5;
 const padding = 14;
 const margin = 2;
+// The pin as Pin in components/Pin.tsx draws it, standing on its point.
+// Only its head, above its narrow tip, can cover anything.
+const pin = { width: 28, height: 39, tip: 14 };
 
 // placeLabels says which labels to show at a zoom: in order, each is shown
 // unless its chip would overlap one shown before it. So put the most
@@ -34,10 +37,11 @@ export function placeLabels(labels: Label[], zoom: number): boolean[] {
 
 function box(l: Label, zoom: number): Box {
   const { x, y } = toPixel(l.at, zoom);
-  const w = [...l.text].length * charWidth + padding;
-  return l.side === "above"
-    ? { left: x - w / 2, right: x + w / 2, top: y - gap - chipHeight, bottom: y - gap }
-    : { left: x + gap, right: x + gap + w, top: y - chipHeight / 2, bottom: y + chipHeight / 2 };
+  if (l.side === "pin") {
+    return { left: x - pin.width / 2, right: x + pin.width / 2, top: y - pin.height, bottom: y - pin.tip };
+  }
+  const w = [...(l.text ?? "")].length * charWidth + padding;
+  return { left: x + gap, right: x + gap + w, top: y - chipHeight / 2, bottom: y + chipHeight / 2 };
 }
 
 function overlaps(a: Box, b: Box): boolean {

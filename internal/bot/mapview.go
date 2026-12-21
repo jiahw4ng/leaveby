@@ -14,6 +14,8 @@ type MapRoute struct {
 	From, To  core.Place
 	ArriveBy  time.Time
 	Itinerary core.Itinerary
+	Fare      core.Fare
+	HasFare   bool // false when the fare is unknown
 }
 
 // mapParam is the query parameter carrying the route message's ID.
@@ -49,7 +51,8 @@ func (b *TelegramBot) ChosenRoute(ctx context.Context, telegramID int64, message
 		}
 		from = u.Home
 	}
-	return MapRoute{From: *from, To: *p.To, ArriveBy: p.ArriveBy, Itinerary: p.Options[p.Chosen].Itinerary}, true, nil
+	o := p.Options[p.Chosen]
+	return MapRoute{From: *from, To: *p.To, ArriveBy: p.ArriveBy, Itinerary: o.Itinerary, Fare: o.Fare, HasFare: o.HasFare}, true, nil
 }
 
 // MapMessageID reads the route message's ID from the query of a Map

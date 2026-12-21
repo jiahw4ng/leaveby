@@ -24,6 +24,15 @@ type routeJSON struct {
 	Arrive   string    `json:"arrive"`
 	ArriveBy string    `json:"arrive_by"`
 	Legs     []legJSON `json:"legs"`
+	// WalkM is the walking of all the walk legs, in metres.
+	WalkM     int       `json:"walk_m"`
+	Transfers int       `json:"transfers"`
+	Fare      *fareJSON `json:"fare,omitempty"` // absent when unknown
+}
+
+type fareJSON struct {
+	Cents  int  `json:"cents"`
+	Approx bool `json:"approx"` // e.g. with an express bus
 }
 
 type pointJSON struct {
@@ -49,11 +58,14 @@ type legJSON struct {
 func toRouteJSON(r bot.MapRoute) routeJSON {
 	it := r.Itinerary
 	return routeJSON{
-		From:     place(r.From),
-		To:       place(r.To),
-		Leave:    hhmm(it.Start),
-		Arrive:   hhmm(it.End),
-		ArriveBy: hhmm(r.ArriveBy),
+		From:      place(r.From),
+		To:        place(r.To),
+		Leave:     hhmm(it.Start),
+		Arrive:    hhmm(it.End),
+		ArriveBy:  hhmm(r.ArriveBy),
+		WalkM:     int(math.Round(it.WalkDistance)),
+		Transfers: it.Transfers,
+		Fare:      fare(r),
 		Legs: lo.Map(it.Legs, func(l core.Leg, _ int) legJSON {
 			return legJSON{
 				Mode:      strings.ToLower(l.Mode),
@@ -68,6 +80,13 @@ func toRouteJSON(r bot.MapRoute) routeJSON {
 			}
 		}),
 	}
+}
+
+func fare(r bot.MapRoute) *fareJSON {
+	if !r.HasFare {
+		return nil
+	}
+	return &fareJSON{Cents: r.Fare.Cents, Approx: r.Fare.Approx}
 }
 
 func place(p core.Place) pointJSON {
