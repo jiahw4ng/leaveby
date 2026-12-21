@@ -82,15 +82,13 @@ body {
 .chip.beside { transform: translate(14px, -50%); }
 .chip.beside::before { left: -3px; top: 50%; transform: translateY(-50%) rotate(45deg); }
 
-/* The sheet under the map. It overlaps the map a little, so its rounded
-   corners sit on the map. */
+/* The sheet under the map. It must not cover any of the map: Google's
+   logo and its attribution, at the map's bottom corners, stay in view. */
 .sheet {
   position: relative; z-index: 1;
   max-height: 45%; overflow-y: auto;
-  margin-top: -16px;
   padding: 16px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--sheet);
-  border-radius: 16px 16px 0 0;
   box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.12);
 }
 .summary { margin-bottom: 12px; }
