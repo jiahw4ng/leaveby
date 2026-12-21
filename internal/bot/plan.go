@@ -144,9 +144,13 @@ func (s *session) optionButton(ctx context.Context, key, value string) (bool, er
 	}
 	fb := s.fallback(ctx)
 	s.conv.Step = stepRoute
+	buttons := [][]Button{{{Text: "🔔 Set alert", Data: cbAlert}}}
+	if s.b.MapURL != "" {
+		buttons = append(buttons, []Button{{Text: "🗺 Map", WebApp: mapLink(s.b.MapURL, s.conv.PromptID)}})
+	}
 	return true, s.replace(ctx, s.conv.PromptID, Message{
 		Text:    routeText(*p, s.from(), s.user.Home, safe, fb, p.Result.Prefs, s.now()),
-		Buttons: [][]Button{{{Text: "🔔 Set alert", Data: cbAlert}}, backRow()},
+		Buttons: append(buttons, backRow()),
 	})
 }
 

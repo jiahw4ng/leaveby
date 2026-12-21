@@ -32,10 +32,12 @@ type ButtonTap struct {
 	MessageID int    // the message that carried the button
 }
 
-// Button is one inline button.
+// Button is one inline button. It sends Data back to the bot, or, if WebApp
+// is set, opens that Mini App instead.
 type Button struct {
-	Text string
-	Data string // callback data, at most 64 bytes
+	Text   string
+	Data   string // callback data, at most 64 bytes
+	WebApp string // a Mini App's https URL
 }
 
 // Message is an outgoing message. Text is Telegram HTML: everything not

@@ -37,6 +37,11 @@ You need Go 1.26 or later, Docker, and these credentials:
 | `LTA_ACCOUNT_KEY` | [LTA DataMall](https://datamall.lta.gov.sg/) |
 | `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` | A [OneMap](https://www.onemap.gov.sg/apidocs/) account |
 
+The route map is optional. It needs `MAP_URL`, its public `https://` address,
+and `GOOGLE_MAPS_BROWSER_KEY`, a Maps JavaScript API key. To run it on your
+machine, see [docs/development.md](docs/development.md); on a server,
+[docs/deploy.md](docs/deploy.md#route-map-optional).
+
 1. Create `.env` in the project root. Git ignores it.
 
    ```sh
@@ -73,13 +78,20 @@ This calls the live Google and OneMap APIs, so it uses your Google quota.
 ```sh
 make tools     # install the pinned golangci-lint and sqlc
 make test      # run the tests
-make check     # everything CI runs: generated code, formatting, lint, race tests
+make check     # everything CI runs: generated code, formatting, lint, race tests, the map app
 make gen       # regenerate the store code after changing SQL or migrations
+make web       # rebuild the route map app into internal/web/dist (needs Node 22)
 make lta-data  # refresh the embedded bus, station, fare and holiday data
 ```
 
 The store tests start a throwaway Postgres, so Docker must be running.
 `make help` lists every target.
+
+The route map is a React app in `frontend/`. Its build is committed, so the
+Go build needs no Node; after changing it, run `make web` and commit
+`internal/web/dist`. [docs/development.md](docs/development.md) covers the
+whole local setup: the tunnel Telegram needs, the dev loop for the map in a
+browser and in Telegram, and fixes for common problems.
 
 ## How it works
 
@@ -96,6 +108,7 @@ too, so a restart doesn't lose alerts.
 | `internal/google`, `internal/onemap`, `internal/lta` | Routing, place search, and live bus and train data |
 | `internal/transitdata`, `internal/fares` | Embedded LTA stops, stations and fare tables |
 | `internal/store`, `migrations` | Postgres storage, with sqlc and goose |
+| `internal/web`, `frontend` | The route map Mini App: its server, and its React app |
 
 ## Deploy
 
@@ -105,6 +118,8 @@ and backups.
 
 ## More documentation
 
+- [Local development](docs/development.md): running the bot and the route map on your machine
+- [Deploy](docs/deploy.md): running it on a server
 - [Design](<docs/LeaveBy design.md>): architecture, algorithms, data model and API findings
 - [Use cases](<docs/LeaveBy use cases.md>)
 - [User stories](<docs/LeaveBy user stories.md>)

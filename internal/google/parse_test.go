@@ -164,3 +164,25 @@ func TestRequest(t *testing.T) {
 		routingpb.TransitPreferences_BUS, routingpb.TransitPreferences_LIGHT_RAIL,
 	}, req.GetTransitPreferences().GetAllowedTravelModes())
 }
+
+func withLine(s *routingpb.RouteLegStep, encoded string) *routingpb.RouteLegStep {
+	s.Polyline = &routingpb.Polyline{PolylineType: &routingpb.Polyline_EncodedPolyline{EncodedPolyline: encoded}}
+	return s
+}
+
+// A walk merged from two steps keeps both steps' lines, in order.
+func TestToItinerary_Paths(t *testing.T) {
+	r := route(
+		withLine(walkStep(100, time.Minute), "walk1"),
+		withLine(walkStep(200, 2*time.Minute), "walk2"),
+		withLine(rideStep(routingpb.TransitVehicle_BUS, "158", "A", "B", sgt(t, "10:00:00"), sgt(t, "10:20:00"), 3000), "bus"),
+		walkStep(50, time.Minute), // no line
+	)
+
+	it, ok := toItinerary(r, query())
+	require.True(t, ok)
+	require.Len(t, it.Legs, 3)
+	require.Equal(t, []string{"walk1", "walk2"}, it.Legs[0].Path)
+	require.Equal(t, []string{"bus"}, it.Legs[1].Path)
+	require.Nil(t, it.Legs[2].Path)
+}

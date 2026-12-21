@@ -47,6 +47,8 @@ ONEMAP_PASSWORD=<password>
 LOG_LEVEL=info
 ```
 
+For the optional route map, see [Route map](#route-map-optional).
+
 `DATABASE_URL` is not needed here: `docker-compose.yml` sets it, and passes
 the password as `PGPASSWORD`, so it needs no URL encoding. Postgres takes
 `DB_PASSWORD` on its first start only. To change the password later, change it
@@ -71,6 +73,50 @@ cd ~/leaveby && git pull && docker compose up -d --build
 
 Compose stops the old bot container before starting the new one, so two
 copies never poll at once. Migrations run when the bot starts.
+
+## Route map (optional)
+
+The route map is a Telegram Mini App: a **🗺 Map** button on a chosen route
+opens a Google map of it inside Telegram. The bot serves the page itself, on
+port 8080. Telegram opens only `https://` pages, so it needs a domain name
+and something in front that holds a certificate. Without `MAP_URL` the bot
+runs as before, with no button and nothing listening.
+
+1. **Domain:** point a name, e.g. `leaveby.example.com`, at the machine's
+   public IP with an A record.
+2. **Browser key:** in Google Cloud, enable the **Maps JavaScript API** and
+   create a second API key. Restrict it to **Websites**,
+   `https://leaveby.example.com/*`, and to the Maps JavaScript API only.
+   Anyone who opens the map can read this key; the restriction stops it
+   being used elsewhere. Map loads are billed separately from routing.
+3. **Polylines:** turning the map on also asks the Routes API for each
+   step's line. Check on the Routes API billing page whether that moves
+   requests above the Essentials SKU.
+4. **HTTPS:** install Caddy, which gets and renews a certificate by itself:
+
+   ```sh
+   sudo apt install -y caddy
+   echo 'leaveby.example.com {
+       reverse_proxy 127.0.0.1:8080
+   }' | sudo tee /etc/caddy/Caddyfile
+   sudo systemctl reload caddy
+   ```
+
+   Open ports 80 and 443: in Oracle Cloud, add ingress rules to the
+   subnet's security list, and on Oracle's Ubuntu images also in iptables
+   (`sudo iptables -I INPUT 6 -p tcp -m multiport --dports 80,443 -j ACCEPT`,
+   then `sudo netfilter-persistent save`). A Cloudflare Tunnel to
+   `http://127.0.0.1:8080` works instead and needs no open ports.
+5. **Settings:** add to `.env`, then `docker compose up -d`:
+
+   ```sh
+   MAP_URL=https://leaveby.example.com
+   GOOGLE_MAPS_BROWSER_KEY=<the browser key>
+   ```
+
+Check it with `curl https://leaveby.example.com/healthz`, which answers
+`ok`. Opening `/map` in a browser shows "Open this map from the Map button":
+the route is served only to Telegram's signed launch data.
 
 ## Looking at the data
 

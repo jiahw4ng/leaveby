@@ -82,7 +82,8 @@ internal/transitdata/    embedded LTA bus stops, bus routes and station codes; a
 internal/onemap/         place search, reverse geocode, token refresh
 internal/lta/            bus arrivals, train service alerts
 internal/bot/            commands, conversation flows and buttons, with no Telegram library; MemStore for tests
-internal/telegram/       Telegram Bot API adapter (go-telegram/bot): turns updates into bot.Update, sends and edits messages
+internal/telegram/       Telegram Bot API adapter (go-telegram/bot): turns updates into bot.Update, sends and edits messages; checks Mini App launch data
+internal/web/            route map Mini App (go-chi/chi): the map page and the chosen route as JSON
 internal/store/          Postgres store; SQL in queries/, sqlc generates storedb/ from it and migrations/ (make gen)
 internal/jobs/           river job definitions and recheck worker
 internal/clock/          Clock interface, real and fake implementations
@@ -570,6 +571,17 @@ Trip buttons work for as long as their trip is scheduled, whatever the conversat
 - **Silent edits:** small changes edit the alert's text in place, with no new notification.
 - **Updates, leave now and fallback:** sent as new messages with sound.
 
+### Route map
+
+When `MAP_URL` is set, a chosen route (UC01 9) gets a **🗺 Map** button beside Set alert. It is a Telegram Mini App button: it opens `MAP_URL/map?m=<message ID>` inside Telegram, a page served by `internal/web` from the bot's own process.
+
+1. The page sends Telegram's signed launch data (`Telegram.WebApp.initData`) to `/api/route`, in an `Authorization: tma <initData>` header.
+2. The server checks its HMAC-SHA256 hash, keyed with the bot token (Telegram's "Validating data received via the Mini App"), and that it is under an hour old. That gives the Telegram user, so no one can read another user's route.
+3. It answers that user's chosen route, read from their conversation, but only while message `m` still shows it: once the user goes back, picks another route, sets an alert or starts another command, the button's route is gone (404). An old button never shows a different route.
+4. The page draws each leg with Google's polylines (walks dotted, buses blue, trains in their line's colour), the stops passed, and a list of legs that zooms to each.
+
+The route stays a Google result held only while the user chooses, as before: nothing new is stored.
+
 ## External APIs
 
 | API | Used for | Auth | Called by |
@@ -603,7 +615,8 @@ Trip buttons work for as long as their trip is scheduled, whatever the conversat
 - **Price:** with the field mask above (no polylines), requests bill as Compute Routes Essentials: 10,000 free a month, then US$5 per 1,000. A plan usually costs 2 requests and a full re-route 2 more, so the free tier covers a few thousand plans a month.
 - **Quotas set on the project:** ComputeRoutes 300 a day and 60 a minute; Route Matrix 0. A quota error (429) is not retried, and the user is told routing is unavailable.
 - **Attribution:** every message showing a Google route ends with "Routes: Google Maps".
-- **No other map:** Google results must not be shown on a non-Google map. The bot shows none.
+- **No other map:** Google results must not be shown on a non-Google map. The route map (see Route map) draws them with the Maps JavaScript API, on a Google map.
+- **Polylines:** asked for only when the route map is on (`MAP_URL`). They may move requests to a higher SKU than Essentials: check the Routes API billing page before turning the map on.
 - **No caching:** results must not be stored, except latitude and longitude for up to 30 days. Trips store only the route key, LTA codes and times we worked out (see Storing trips).
 - **No text-to-speech** of the results.
 
@@ -731,6 +744,9 @@ On start-up the app runs goose migrations, then river's migrations, then starts 
 | `LTA_ACCOUNT_KEY` | DataMall AccountKey, for live data and `make lta-data` |
 | `TZ` | `Asia/Singapore` |
 | `LOG_LEVEL` | `info` by default |
+| `MAP_URL` | Optional: the route map's public `https://` address. Turns the map on |
+| `GOOGLE_MAPS_BROWSER_KEY` | With `MAP_URL`: Maps JavaScript API key, restricted to `MAP_URL`'s site |
+| `WEB_ADDR` | With `MAP_URL`: where the route map listens, `:8080` by default |
 
 Secrets live in `.env`, which is git-ignored. Logs are structured JSON via `log/slog`, with the trip ID on every recheck log line.
 
