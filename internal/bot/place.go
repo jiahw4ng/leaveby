@@ -47,7 +47,7 @@ func placeConfirmBehaviour() stepBehaviour {
 // askPlace asks for a place as text or a location (UC07 1).
 func (s *session) askPlace(ctx context.Context, purpose string) error {
 	s.conv.Place = placeData{For: purpose}
-	return s.show(ctx, stepPlace)
+	return s.showNextStep(ctx, stepPlace)
 }
 
 // changePlace asks for a new start or destination for a plan already
@@ -55,7 +55,7 @@ func (s *session) askPlace(ctx context.Context, purpose string) error {
 func (s *session) changePlace(ctx context.Context, purpose string) error {
 	s.dropPrompt(ctx)
 	s.conv.Place = placeData{For: purpose, Change: true}
-	return s.show(ctx, stepPlace)
+	return s.showNextStep(ctx, stepPlace)
 }
 
 // placeView asks for the place, by what it is for.
@@ -114,17 +114,17 @@ func (s *session) placeInput(ctx context.Context, text string, loc *core.LatLng)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return s.send(ctx, Message{Text: textSendPlace})
+		return s.sayWithoutButtons(ctx, Message{Text: textSendPlace})
 	}
 	m, err := core.FindPlaces(ctx, s.b.Places, s.b.Stations, text)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "place search", "user", s.user.TelegramID, "err", err)
-		return s.send(ctx, Message{Text: textSearchDown})
+		return s.sayWithoutButtons(ctx, Message{Text: textSearchDown})
 	}
 	cands := m.Candidates
 	switch {
 	case len(cands) == 0:
-		return s.send(ctx, Message{Text: noMatchText(text)}) // 2a
+		return s.sayWithoutButtons(ctx, Message{Text: noMatchText(text)}) // 2a
 	case m.Exact || len(cands) == 1 && !m.More:
 		return s.confirmPlace(ctx, cands[0]) // 3
 	case len(cands) > maxCandidates || m.More:
@@ -153,7 +153,7 @@ func (s *session) resolveLocation(ctx context.Context, ll core.LatLng) error {
 func (s *session) confirmPlace(ctx context.Context, p core.Place) error {
 	s.conv.Place.Candidates = nil
 	s.conv.Place.Pending = &p
-	return s.show(ctx, stepPlaceConfirm)
+	return s.showNextStep(ctx, stepPlaceConfirm)
 }
 
 func (s *session) confirmButton(ctx context.Context, key, _ string) (bool, error) {
@@ -183,7 +183,7 @@ func (s *session) offerCandidates(ctx context.Context, cands []core.Place, more 
 	s.conv.Place.Candidates = cands
 	s.conv.Place.More = more
 	s.conv.Place.Pending = nil
-	return s.show(ctx, stepPlacePick)
+	return s.showNextStep(ctx, stepPlacePick)
 }
 
 func candidatesView(s *session) Message {
@@ -226,7 +226,7 @@ func (s *session) retryPlace(ctx context.Context) error {
 	s.conv.Place.Candidates = nil
 	s.conv.Place.Pending = nil
 	s.conv.Place.Retry = true
-	return s.show(ctx, stepPlace)
+	return s.showNextStep(ctx, stepPlace)
 }
 
 // placeResolved records the place and moves the flow on (UC07 5).
@@ -238,7 +238,7 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 			return err
 		}
 		planning := s.conv.Flow == flowPlan
-		if err := s.send(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
+		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
 			return err
 		}
 		if planning {

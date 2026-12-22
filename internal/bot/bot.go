@@ -202,7 +202,7 @@ func (s *session) command(ctx context.Context, name string) error {
 	cmd, ok := lo.Find(commands, func(c command) bool { return c.name == name })
 	if !ok {
 		s.end()
-		return s.send(ctx, Message{Text: textHelp})
+		return s.sayWithoutButtons(ctx, Message{Text: textHelp})
 	}
 	return cmd.run(s, ctx)
 }
@@ -210,9 +210,9 @@ func (s *session) command(ctx context.Context, name string) error {
 // start is /start: a welcome, then the home to set if there is none.
 func (s *session) start(ctx context.Context) error {
 	if s.user.Home != nil {
-		return s.send(ctx, Message{Text: welcomeBackText(*s.user.Home)})
+		return s.sayWithoutButtons(ctx, Message{Text: welcomeBackText(*s.user.Home)})
 	}
-	if err := s.send(ctx, Message{Text: textWelcome}); err != nil {
+	if err := s.sayWithoutButtons(ctx, Message{Text: textWelcome}); err != nil {
 		return err
 	}
 	return s.startHome(ctx)
@@ -248,11 +248,11 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 // input handles text or a shared location.
 func (s *session) input(ctx context.Context, text string, loc *core.LatLng) error {
 	if s.conv.Step == "" {
-		return s.send(ctx, Message{Text: textHelp})
+		return s.sayWithoutButtons(ctx, Message{Text: textHelp})
 	}
 	onInput := behaviourOf(s.conv.Step).onInput
 	if onInput == nil {
-		return s.send(ctx, Message{Text: textUseButtons})
+		return s.sayWithoutButtons(ctx, Message{Text: textUseButtons})
 	}
 	return onInput(s, ctx, text, loc)
 }
@@ -271,10 +271,10 @@ func (s *session) saveUser(ctx context.Context) error { return s.b.Store.SaveUse
 
 func (s *session) now() time.Time { return s.b.Planner.Clock.Now() }
 
-// send says m, which has no buttons: in a new message, or in the tapped
+// sayWithoutButtons says m, which has no buttons: in a new message, or in the tapped
 // message during a tap.
-func (s *session) send(ctx context.Context, m Message) error {
-	_, err := s.say(ctx, m)
+func (s *session) sayWithoutButtons(ctx context.Context, m Message) error {
+	_, err := s.say(ctx, m) // ignore message id
 	return err
 }
 
@@ -284,7 +284,7 @@ func (s *session) prompt(ctx context.Context, m Message) error {
 	if err != nil {
 		return err
 	}
-	s.conv.PromptID = id
+	s.conv.PromptID = id // save id as PromptID
 	return nil
 }
 
@@ -401,5 +401,5 @@ func (s *session) removeButtons(ctx context.Context, id int) {
 func (s *session) cancel(ctx context.Context) error {
 	text := lo.Ternary(s.conv.Flow != "", textCancelled, textNothingToCancel)
 	s.end()
-	return s.send(ctx, Message{Text: text})
+	return s.sayWithoutButtons(ctx, Message{Text: text})
 }

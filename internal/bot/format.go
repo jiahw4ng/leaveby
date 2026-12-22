@@ -153,7 +153,9 @@ func candidatesText(purpose string, cands []core.Place, more bool) string {
 		case placeStart:
 			meant = "Your starting point"
 		}
-		b.WriteString("\n\n" + meant + " not here? Send a fuller name, a street name or a postal code.")
+		b.WriteString("\n\n")
+		b.WriteString(meant)
+		b.WriteString(" not here? Send a fuller name, a street name or a postal code.")
 	}
 	return b.String()
 }

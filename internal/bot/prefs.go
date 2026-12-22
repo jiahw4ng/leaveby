@@ -107,7 +107,7 @@ func prefsPickBehaviour() stepBehaviour {
 // (UC05 2).
 func (s *session) startPrefs(ctx context.Context) error {
 	s.conv = Conversation{Flow: flowPrefs, Prefs: prefsData{Prefs: s.user.Prefs, LeadMin: s.user.LeadMin}}
-	return s.show(ctx, stepPrefs)
+	return s.showNextStep(ctx, stepPrefs)
 }
 
 // prefsButton handles taps on the menu (UC05 3).
@@ -127,7 +127,7 @@ func (s *session) prefsButton(ctx context.Context, key, value string) (bool, err
 		return s.toggleMode(ctx, field, v)
 	case (field == prefFare || lo.ContainsBy(numSettings, func(n numSetting) bool { return n.field == field })) && !hasValue:
 		s.conv.Prefs.Field = field
-		return true, s.showIn(ctx, s.conv.PromptID, stepPrefsPick, "")
+		return true, s.redoStep(ctx, s.conv.PromptID, stepPrefsPick, "")
 	default:
 		return false, nil
 	}
@@ -194,7 +194,7 @@ func setPref(d *prefsData, field, v string) bool {
 
 func (s *session) showPrefsMenu(ctx context.Context) error {
 	s.conv.Prefs.Field = ""
-	return s.showIn(ctx, s.conv.PromptID, stepPrefs, "")
+	return s.redoStep(ctx, s.conv.PromptID, stepPrefs, "")
 }
 
 // savePrefs saves the draft (UC05 4).

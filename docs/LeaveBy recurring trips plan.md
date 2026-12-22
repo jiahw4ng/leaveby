@@ -59,3 +59,85 @@
 - Migration 00002: `recurring_trips`, `trips.recurring_trip_id` (ON DELETE SET NULL), the places index, a `places.saved` flag, and the dropped trip index. sqlc queries, `make gen`, and MemStore to match. `github.com/rivo/uniseg` for counting label characters.
 - bot: the menu and its glance, submenus and Back, two ad-hoc trips side by side, cancel by ID, and the chooser (Home, saved place, deleted place, Other location, the save question and when it is skipped, labels too long, empty, duplicate and with emoji). Also /recurring with skip and delete, adding and deleting places, deleting a place a trip uses (refused), and the same start and destination (refused).
 - jobs: `PlanRecurring` outcomes and next-day maths across midnight and the end of the week. store: testcontainers tests for the new queries. Then `make check`.
+
+## Build order
+Each phase works on its own, so it can be merged and deployed before the next. The menu comes last because its buttons open screens the earlier phases build.
+
+One change from section 8: each phase that changes the schema gets its own migration (00002 to 00004). goose won't run an edited 00002 again on a database that already has it.
+
+Every phase ends with its tests, its docs and `make check`. Each new step needs a `stepBehaviour` and a case in `behaviourOf`.
+
+### Phase 0: Before starting
+- [x] Commit the `stepBehaviour` refactor (67c22ff)
+
+### Phase 1: Several trips at once (section 1, ad-hoc part of 3)
+/trip becomes a list here, since it can only show one trip today.
+- [ ] Migration 00002: drop `one_scheduled_trip_per_user`
+- [ ] Store and MemStore: `UpcomingTrips` and `Trip(telegramID, tripID)` replace `CurrentTrip`
+- [ ] `ScheduleTrip`: stop closing the old trip, refuse an 11th, remove `CloseScheduledTrip`
+- [ ] `moveAlert`: move every scheduled trip's unsent alert and job
+- [ ] Alert texts: check that each one names the destination and arrival time
+- [ ] Bot: remove `stepReplaceTrip`, tell the user at the 10-trip cap, cancel by trip ID
+- [ ] Bot: /trip lists the trips, and tapping one shows it with ❌ Cancel and ⬅ Back
+- [ ] Tests: two trips side by side, the cap, cancelling one of two, a lead time change moving both alerts
+- [ ] Docs: UC02, UC09, data model, "One trip at a time"
+
+### Phase 2: Saved places and /places (section 6)
+Before the chooser, which lists saved places and reuses the label prompt.
+- [ ] `core.SamePlace` (section 7), `core.SavedPlace` and `core.Place.SavedID`
+- [ ] Migration 00003: `places.saved` and the unique label index. Existing rows use `label` for the place's name, so limit the index to saved rows
+- [ ] Store and MemStore: `SavedPlaces`, `SavePlace` (at most 10) and `DeletePlace` (refused while a trip uses the place)
+- [ ] `ScheduleTrip`: point at the saved place's row, and refuse the same start and destination
+- [ ] Bot: `place_label` step, with `uniseg` counting characters
+- [ ] Bot: /places with Change home, Add place and 🗑, and /home as an alias
+- [ ] Tests: labels (too long, empty, duplicate, emoji), adding, deleting, deleting a place in use
+- [ ] Docs: UC08, a new use case for managing places, data model
+
+### Phase 3: Start and destination chooser (sections 4 and 7)
+Before recurring trips, which use the same chooser.
+- [ ] Bot: `place_choose` step (Home, saved places, Other location), start first and then destination
+- [ ] Bot: offer the saved place when the location matches one
+- [ ] Bot: `place_save` step, leading to `place_label`
+- [ ] Bot: refuse the same start and destination before searching
+- [ ] Bot: use the chooser for Change start and Change destination, and remove "Start somewhere else"
+- [ ] Tests: the chooser cases in section 8
+- [ ] Docs: UC01 (start first), UC07, buttons table
+
+### Phase 4: Recurring trips (section 5, recurring part of 3)
+Decide first:
+- [ ] What does "Skip next" change? A trip is only created about 2 hours before it is due, so usually there is no trip to cancel yet. Suggestion: store the skipped date on the series, and also cancel that day's trip if it exists
+- [ ] When the user changes home, does a series that uses Home follow it? Changing home adds a new `places` row, so a series would keep the old address. Suggestion: follow the new home
+
+Storage and job:
+- [ ] Migration 00004: `recurring_trips` and `trips.recurring_trip_id`
+- [ ] Store and MemStore: `SaveRecurringTrip` (at most 5), list, skip and delete. Saving also adds the first job, in the same transaction
+- [ ] `DeletePlace`: also refuse while a series uses the place
+- [ ] Next-day calculation, as a pure function: across midnight and the end of the week
+- [ ] `PlanRecurring` job, registered in `jobs.NewClient`. Retries must not create a second trip for the same day
+- [ ] Changing the lead time also moves waiting `PlanRecurring` jobs
+- [ ] Deleting a series cancels its scheduled trip and stops its job
+
+Bot:
+- [ ] /recurring: chooser, hour and minute without a day, day toggles, confirm
+- [ ] List of series, each with ⏭ Skip next, 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
+- [ ] /trip leaves out recurring trips
+- [ ] Tests: the recurring cases in section 8, for bot, jobs and store
+- [ ] Docs: new use cases, data model, rechecks and alerts
+
+### Phase 5: /start menu (section 2)
+Decide first:
+- [ ] What does "Next:" show for a recurring trip not planned yet? It has no "leave by" time. Suggestion: show "arrive by 09:00" until it is planned
+
+Build:
+- [ ] `internal/bot/menu.go`: the menu, its two submenus and ⬅ Back
+- [ ] The glance: trips under way and the next trip
+- [ ] Each button starts its flow in the same message
+- [ ] Trip and series lists get ⬅ Back to the submenu when opened from it
+- [ ] /start asks for a home first, then shows the menu
+- [ ] Update Telegram's command list, /help and the welcome text
+- [ ] Tests: the menu, glance, submenus and Back
+- [ ] Docs: /start and the commands table
+
+### Phase 6: Final check
+- [ ] Try it in Telegram: two trips on one day, a recurring trip planned and alerted, a skipped day, a deleted series
+- [ ] Try migrations 00002 to 00004 on a copy of the live database

@@ -36,7 +36,7 @@ func routeBehaviour() stepBehaviour {
 func (s *session) startPlan(ctx context.Context) error {
 	s.conv = Conversation{Flow: flowPlan}
 	if s.user.Home == nil {
-		if err := s.send(ctx, Message{Text: textNeedHome}); err != nil {
+		if err := s.sayWithoutButtons(ctx, Message{Text: textNeedHome}); err != nil {
 			return err
 		}
 		return s.askPlace(ctx, placeHome)
@@ -85,7 +85,7 @@ func (s *session) search(ctx context.Context) error {
 		return s.replace(ctx, id, Message{Text: text})
 	case core.PlanFiltersExclude, core.PlanWalkExceeds:
 		p.Result = &res
-		return s.showIn(ctx, id, stepRelax, "") // 7b
+		return s.redoStep(ctx, id, stepRelax, "") // 7b
 	default:
 		p.Result = &res
 		return s.showOptions(ctx, id)
@@ -119,7 +119,7 @@ func (s *session) showOptions(ctx context.Context, id int) error {
 	p := &s.conv.Plan
 	res := p.Result
 	p.Options = core.RouteOptions(res.Search.Routes, s.fareFunc(res.Prefs.FareType))
-	return s.showIn(ctx, id, stepOptions, "")
+	return s.redoStep(ctx, id, stepOptions, "")
 }
 
 // optionsView lists the options, with buttons to pick one or to change the
@@ -169,7 +169,7 @@ func (s *session) optionButton(ctx context.Context, key, value string) (bool, er
 		p.SafeDeparture = &safe.Itinerary.Start
 	}
 	s.findFallback(ctx)
-	return true, s.showIn(ctx, s.conv.PromptID, stepRoute, "")
+	return true, s.redoStep(ctx, s.conv.PromptID, stepRoute, "")
 }
 
 // routeView is the chosen route with what optionButton found for it. An

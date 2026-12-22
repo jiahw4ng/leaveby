@@ -38,7 +38,7 @@ func (s *session) setAlert(ctx context.Context) error {
 	s.dropPrompt(ctx)
 	if s.departurePassed() {
 		s.end()
-		return s.send(ctx, Message{Text: textDeparturePassed})
+		return s.sayWithoutButtons(ctx, Message{Text: textDeparturePassed})
 	}
 	old, ok, err := s.activeTrip(ctx)
 	if err != nil {
@@ -46,9 +46,9 @@ func (s *session) setAlert(ctx context.Context) error {
 	}
 	if ok {
 		s.scheduled = old
-		return s.show(ctx, stepReplaceTrip)
+		return s.showNextStep(ctx, stepReplaceTrip)
 	}
-	return s.show(ctx, stepAlertConfirm)
+	return s.showNextStep(ctx, stepAlertConfirm)
 }
 
 // replaceTripButton answers whether to replace the scheduled trip (UC02 1a).
@@ -58,7 +58,7 @@ func (s *session) replaceTripButton(ctx context.Context, key, _ string) (bool, e
 		if err := s.answer(ctx, textReplacingTrip); err != nil {
 			return true, err
 		}
-		return true, s.show(ctx, stepAlertConfirm)
+		return true, s.showNextStep(ctx, stepAlertConfirm)
 	case cbNo:
 		old, _, err := s.b.Store.CurrentTrip(ctx, s.user.TelegramID)
 		if err != nil {
@@ -146,7 +146,7 @@ func (s *session) showTrip(ctx context.Context) error {
 		return err
 	}
 	if !ok || !t.ArriveBy.After(s.now()) {
-		return s.send(ctx, Message{Text: textNoTrip})
+		return s.sayWithoutButtons(ctx, Message{Text: textNoTrip})
 	}
 	var buttons [][]Button
 	if t.Plan.LatestDeparture.After(s.now()) {
@@ -200,5 +200,5 @@ func (s *session) tripButton(ctx context.Context, value string) (notice string, 
 		return textTripOver, nil
 	}
 	s.b.log().InfoContext(ctx, "trip cancelled", "user", s.user.TelegramID, "trip", id)
-	return "", s.send(ctx, Message{Text: tripCancelledText(t, s.now())})
+	return "", s.sayWithoutButtons(ctx, Message{Text: tripCancelledText(t, s.now())})
 }

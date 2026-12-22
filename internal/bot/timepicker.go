@@ -43,7 +43,7 @@ func minuteBehaviour() stepBehaviour {
 }
 
 // askDay sends the picker (UC01 5).
-func (s *session) askDay(ctx context.Context) error { return s.show(ctx, stepDay) }
+func (s *session) askDay(ctx context.Context) error { return s.showNextStep(ctx, stepDay) }
 
 func (s *session) dayButton(ctx context.Context, key, value string) (bool, error) {
 	days, err := strconv.Atoi(value)
@@ -103,7 +103,7 @@ func (s *session) showPicker(ctx context.Context, id int, step, note string) err
 	if open := s.openStep(step); open != step {
 		step, note = open, textTimePassed
 	}
-	return s.showIn(ctx, id, step, note)
+	return s.redoStep(ctx, id, step, note)
 }
 
 // openStep is step, or the closest picker step before it with something left

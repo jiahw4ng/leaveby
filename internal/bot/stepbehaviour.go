@@ -63,23 +63,23 @@ func behaviourOf(step string) stepBehaviour {
 	}
 }
 
-// show moves the conversation to step and says its message, as say does.
-// show and showIn are the only ways to change step, so the step always
+// showNextStep moves the conversation to step and says its message, as say does.
+// showNextStep and showIn are the only ways to change step, so the step always
 // matches the message the user sees.
-func (s *session) show(ctx context.Context, step string) error {
-	s.conv.Step = step
-	m := behaviourOf(step).view(s)
+func (s *session) showNextStep(ctx context.Context, newStep string) error {
+	s.conv.Step = newStep
+	m := behaviourOf(newStep).view(s)
 	if m.Buttons == nil {
-		return s.send(ctx, m)
+		return s.sayWithoutButtons(ctx, m)
 	}
 	return s.prompt(ctx, m)
 }
 
-// showIn moves the conversation to step and turns message id into its
+// redoStep moves the conversation to step and turns message id into its
 // message, as replace does, under an optional note.
-func (s *session) showIn(ctx context.Context, id int, step, note string) error {
-	s.conv.Step = step
-	m := behaviourOf(step).view(s)
+func (s *session) redoStep(ctx context.Context, id int, newStep, note string) error {
+	s.conv.Step = newStep
+	m := behaviourOf(newStep).view(s)
 	if note != "" {
 		m.Text = note + "\n\n" + m.Text
 	}
