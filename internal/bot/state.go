@@ -28,7 +28,7 @@ const (
 	flowPrefs = "prefs"     // /prefs (UC05)
 )
 
-// Steps.
+// Steps. What each one shows and does is its stepBehaviour (behaviourOf).
 const (
 	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
 	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
@@ -61,6 +61,10 @@ type placeData struct {
 	// plan already searched: resolving it searches again, for the same
 	// arrival time.
 	Change bool `json:"change,omitempty"`
+	// More is set when places other than Candidates matched too.
+	More bool `json:"more,omitempty"`
+	// Retry is set once the user has turned down the places found.
+	Retry bool `json:"retry,omitempty"`
 }
 
 // planData is what /plan has collected so far.

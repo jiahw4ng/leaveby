@@ -87,53 +87,71 @@ var fareTypes = []struct{ key, name string }{
 	{"disability", "Persons with disabilities"},
 }
 
+// prefsBehaviour is stepPrefs: the menu of settings (UC05 2).
+func prefsBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view:     func(s *session) Message { return prefsMenu(s.conv.Prefs) },
+		onButton: (*session).prefsButton,
+	}
+}
+
+// prefsPickBehaviour is stepPrefsPick: the values of one setting (UC05 3).
+func prefsPickBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view:     func(s *session) Message { return prefsPicker(s.conv.Prefs) },
+		onButton: (*session).prefsPickButton,
+	}
+}
+
 // startPrefs is /prefs: the menu, with the user's current settings
 // (UC05 2).
 func (s *session) startPrefs(ctx context.Context) error {
-	s.conv = Conversation{Flow: flowPrefs, Step: stepPrefs, Prefs: prefsData{Prefs: s.user.Prefs, LeadMin: s.user.LeadMin}}
-	return s.prompt(ctx, prefsMenu(s.conv.Prefs))
+	s.conv = Conversation{Flow: flowPrefs, Prefs: prefsData{Prefs: s.user.Prefs, LeadMin: s.user.LeadMin}}
+	return s.show(ctx, stepPrefs)
 }
 
-// prefsButton handles taps on the menu and the pickers (UC05 3). The notice
-// is shown on the tap.
-func (s *session) prefsButton(ctx context.Context, key, value string) (notice string, handled bool, err error) {
-	d := &s.conv.Prefs
-	if key == cbBack && s.conv.Step == stepPrefsPick {
-		return "", true, s.showPrefsMenu(ctx)
-	}
+// prefsButton handles taps on the menu (UC05 3).
+func (s *session) prefsButton(ctx context.Context, key, value string) (bool, error) {
 	if key != cbPref {
-		return "", false, nil
+		return false, nil
 	}
 	field, v, hasValue := strings.Cut(value, ":")
-	if s.conv.Step == stepPrefsPick {
-		if field != d.Field || !hasValue || !setPref(d, field, v) {
-			return "", false, nil
-		}
-		return "", true, s.showPrefsMenu(ctx)
-	}
 	switch {
 	case field == prefSave && !hasValue:
-		return "", true, s.savePrefs(ctx)
+		return true, s.savePrefs(ctx)
 	case field == prefCancel && !hasValue:
 		id := s.conv.PromptID
 		s.end()
-		return "", true, s.replace(ctx, id, Message{Text: textPrefsUnchanged})
+		return true, s.replace(ctx, id, Message{Text: textPrefsUnchanged})
 	case (field == prefBus || field == prefMRT || field == prefLRT) && hasValue:
 		return s.toggleMode(ctx, field, v)
 	case (field == prefFare || lo.ContainsBy(numSettings, func(n numSetting) bool { return n.field == field })) && !hasValue:
-		d.Field = field
-		s.conv.Step = stepPrefsPick
-		return "", true, s.replace(ctx, s.conv.PromptID, prefsPicker(*d))
+		s.conv.Prefs.Field = field
+		return true, s.showIn(ctx, s.conv.PromptID, stepPrefsPick, "")
 	default:
-		return "", false, nil
+		return false, nil
 	}
+}
+
+// prefsPickButton picks a value in a setting's picker, or goes back to the
+// menu.
+func (s *session) prefsPickButton(ctx context.Context, key, value string) (bool, error) {
+	if key == cbBack {
+		return true, s.showPrefsMenu(ctx)
+	}
+	d := &s.conv.Prefs
+	field, v, hasValue := strings.Cut(value, ":")
+	if key != cbPref || field != d.Field || !hasValue || !setPref(d, field, v) {
+		return false, nil
+	}
+	return true, s.showPrefsMenu(ctx)
 }
 
 // toggleMode turns a mode on or off, refusing to turn off the last one
 // (UC05 3a).
-func (s *session) toggleMode(ctx context.Context, field, v string) (string, bool, error) {
+func (s *session) toggleMode(ctx context.Context, field, v string) (bool, error) {
 	if v != prefOn && v != prefOff {
-		return "", false, nil
+		return false, nil
 	}
 	p := s.conv.Prefs.Prefs
 	on := v == prefOn
@@ -146,10 +164,11 @@ func (s *session) toggleMode(ctx context.Context, field, v string) (string, bool
 		p.LRTOn = on
 	}
 	if !p.BusOn && !p.MRTOn && !p.LRTOn {
-		return textOneModeOn, true, nil
+		s.tap.notice = textOneModeOn
+		return true, nil
 	}
 	s.conv.Prefs.Prefs = p
-	return "", true, s.showPrefsMenu(ctx)
+	return true, s.showPrefsMenu(ctx)
 }
 
 // setPref sets field to the picked value v, if v is one the picker offers.
@@ -174,9 +193,8 @@ func setPref(d *prefsData, field, v string) bool {
 }
 
 func (s *session) showPrefsMenu(ctx context.Context) error {
-	s.conv.Step = stepPrefs
 	s.conv.Prefs.Field = ""
-	return s.replace(ctx, s.conv.PromptID, prefsMenu(s.conv.Prefs))
+	return s.showIn(ctx, s.conv.PromptID, stepPrefs, "")
 }
 
 // savePrefs saves the draft (UC05 4).

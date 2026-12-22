@@ -25,47 +25,57 @@ const (
 	lastMinuteOf = minsPerHour - minuteStep
 )
 
-// askDay sends the picker (UC01 5).
-func (s *session) askDay(ctx context.Context) error {
-	s.conv.Step = stepDay
-	return s.prompt(ctx, s.picker(""))
+// The picker is one message, edited in place through three steps.
+
+// dayBehaviour is stepDay: today or tomorrow.
+func dayBehaviour() stepBehaviour {
+	return stepBehaviour{view: dayView, onButton: (*session).dayButton}
 }
 
-// timeButton handles taps on the picker.
-func (s *session) timeButton(ctx context.Context, key, value string) (bool, error) {
-	now := s.now()
-	p := &s.conv.Plan
-	switch {
-	case key == cbBack && s.conv.Step == stepHour:
-		s.conv.Step = stepDay
-	case key == cbBack && s.conv.Step == stepMinute:
-		s.conv.Step = stepHour
-	case key == cbDay && s.conv.Step == stepDay:
-		days, err := strconv.Atoi(value)
-		if err != nil || days < 0 || days >= daysOffered {
-			return false, nil
-		}
-		p.Date = dayStart(now, days)
-		s.conv.Step = stepHour
-	case key == cbHour && s.conv.Step == stepHour:
-		h, err := strconv.Atoi(value)
-		if err != nil || h < 0 || h >= hoursPerDay {
-			return false, nil
-		}
-		p.Hour = h
-		s.conv.Step = stepMinute
-	case key == cbMinute && s.conv.Step == stepMinute:
-		m, err := strconv.Atoi(value)
-		if err != nil || m < 0 || m > lastMinuteOf || m%minuteStep != 0 {
-			return false, nil
-		}
-		return true, s.arrivalPicked(ctx, at(p.Date, p.Hour, m))
-	default:
+// hourBehaviour is stepHour: the hours still ahead on the day picked.
+func hourBehaviour() stepBehaviour {
+	return stepBehaviour{view: hourView, onButton: (*session).hourButton}
+}
+
+// minuteBehaviour is stepMinute: the minutes still ahead in the hour picked.
+func minuteBehaviour() stepBehaviour {
+	return stepBehaviour{view: minuteView, onButton: (*session).minuteButton}
+}
+
+// askDay sends the picker (UC01 5).
+func (s *session) askDay(ctx context.Context) error { return s.show(ctx, stepDay) }
+
+func (s *session) dayButton(ctx context.Context, key, value string) (bool, error) {
+	days, err := strconv.Atoi(value)
+	if key != cbDay || err != nil || days < 0 || days >= daysOffered {
 		return false, nil
 	}
-	// A step with nothing left to pick means time ran out while picking.
-	note := lo.Ternary(s.repickIfPassed(), textTimePassed, "")
-	return true, s.replace(ctx, s.conv.PromptID, s.picker(note))
+	s.conv.Plan.Date = dayStart(s.now(), days)
+	return true, s.showPicker(ctx, s.conv.PromptID, stepHour, "")
+}
+
+func (s *session) hourButton(ctx context.Context, key, value string) (bool, error) {
+	if key == cbBack {
+		return true, s.showPicker(ctx, s.conv.PromptID, stepDay, "")
+	}
+	h, err := strconv.Atoi(value)
+	if key != cbHour || err != nil || h < 0 || h >= hoursPerDay {
+		return false, nil
+	}
+	s.conv.Plan.Hour = h
+	return true, s.showPicker(ctx, s.conv.PromptID, stepMinute, "")
+}
+
+func (s *session) minuteButton(ctx context.Context, key, value string) (bool, error) {
+	if key == cbBack {
+		return true, s.showPicker(ctx, s.conv.PromptID, stepHour, "")
+	}
+	m, err := strconv.Atoi(value)
+	if key != cbMinute || err != nil || m < 0 || m > lastMinuteOf || m%minuteStep != 0 {
+		return false, nil
+	}
+	p := s.conv.Plan
+	return true, s.arrivalPicked(ctx, at(p.Date, p.Hour, m))
 }
 
 // arrivalPicked checks the picked time is still ahead, then searches.
@@ -83,62 +93,69 @@ func (s *session) arrivalPicked(ctx context.Context, arriveBy time.Time) error {
 // timePassed turns message id back into the picker, saying the time has
 // passed (UC01 6a).
 func (s *session) timePassed(ctx context.Context, id int) error {
-	s.conv.Step = stepHour
-	s.repickIfPassed()
-	return s.replace(ctx, id, s.picker(textTimePassed))
+	return s.showPicker(ctx, id, stepHour, textTimePassed)
 }
 
-// repickIfPassed steps the picker back while the step it is on has nothing
-// left to offer: the hour picked has no minutes left, or the day no hours.
-// It reports whether it stepped back.
-func (s *session) repickIfPassed() bool {
-	now := s.now()
-	p := s.conv.Plan
-	from := s.conv.Step
-	if s.conv.Step == stepMinute && len(openMinutes(p.Date, p.Hour, now)) == 0 {
-		s.conv.Step = stepHour
+// showPicker turns message id into the picker at step, under an optional
+// note. A step with nothing left to pick means time ran out while picking,
+// so it steps back and says so.
+func (s *session) showPicker(ctx context.Context, id int, step, note string) error {
+	if open := s.openStep(step); open != step {
+		step, note = open, textTimePassed
 	}
-	if s.conv.Step == stepHour && len(openHours(p.Date, now)) == 0 {
-		s.conv.Step = stepDay
-	}
-	return s.conv.Step != from
+	return s.showIn(ctx, id, step, note)
 }
 
-// picker renders the picker for the current step, with an optional note
-// first.
-func (s *session) picker(note string) Message {
+// openStep is step, or the closest picker step before it with something left
+// to offer: the hour picked may have no minutes left, or the day no hours.
+func (s *session) openStep(step string) string {
 	now := s.now()
 	p := s.conv.Plan
-	dest := placeName(*p.To)
-	var text string
-	var rows [][]Button
-	switch s.conv.Step {
-	case stepDay:
-		text = fmt.Sprintf("When do you need to arrive at <b>%s</b>?", dest)
-		var days []Button
-		for d := range daysOffered {
-			if len(openHours(dayStart(now, d), now)) > 0 {
-				days = append(days, Button{Text: dayLabel(dayStart(now, d), now), Data: fmt.Sprintf("%s:%d", cbDay, d)})
-			}
+	if step == stepMinute && len(openMinutes(p.Date, p.Hour, now)) == 0 {
+		step = stepHour
+	}
+	if step == stepHour && len(openHours(p.Date, now)) == 0 {
+		step = stepDay
+	}
+	return step
+}
+
+func dayView(s *session) Message {
+	now := s.now()
+	var days []Button
+	for d := range daysOffered {
+		if len(openHours(dayStart(now, d), now)) > 0 {
+			days = append(days, Button{Text: dayLabel(dayStart(now, d), now), Data: fmt.Sprintf("%s:%d", cbDay, d)})
 		}
-		rows = [][]Button{days}
-	case stepHour:
-		text = fmt.Sprintf("Arrive at <b>%s</b> %s. Which hour?", dest, dayPhrase(p.Date, now))
-		hourButtons := lo.Map(openHours(p.Date, now), func(h, _ int) Button {
-			return Button{Text: fmt.Sprintf("%02d", h), Data: fmt.Sprintf("%s:%d", cbHour, h)}
-		})
-		rows = append(lo.Chunk(hourButtons, hoursPerRow), backRow())
-	default: // stepMinute
-		text = fmt.Sprintf("Arrive at <b>%s</b> %s at <b>%02d</b>:__. Which minute?", dest, dayPhrase(p.Date, now), p.Hour)
-		minuteButtons := lo.Map(openMinutes(p.Date, p.Hour, now), func(m, _ int) Button {
-			return Button{Text: fmt.Sprintf("%02d:%02d", p.Hour, m), Data: fmt.Sprintf("%s:%02d", cbMinute, m)}
-		})
-		rows = [][]Button{minuteButtons, backRow()}
 	}
-	if note != "" {
-		text = note + "\n\n" + text
+	return Message{
+		Text:    fmt.Sprintf("When do you need to arrive at <b>%s</b>?", placeName(*s.conv.Plan.To)),
+		Buttons: [][]Button{days},
 	}
-	return Message{Text: text, Buttons: rows}
+}
+
+func hourView(s *session) Message {
+	now := s.now()
+	p := s.conv.Plan
+	hours := lo.Map(openHours(p.Date, now), func(h, _ int) Button {
+		return Button{Text: fmt.Sprintf("%02d", h), Data: fmt.Sprintf("%s:%d", cbHour, h)}
+	})
+	return Message{
+		Text:    fmt.Sprintf("Arrive at <b>%s</b> %s. Which hour?", placeName(*p.To), dayPhrase(p.Date, now)),
+		Buttons: append(lo.Chunk(hours, hoursPerRow), backRow()),
+	}
+}
+
+func minuteView(s *session) Message {
+	now := s.now()
+	p := s.conv.Plan
+	minutes := lo.Map(openMinutes(p.Date, p.Hour, now), func(m, _ int) Button {
+		return Button{Text: fmt.Sprintf("%02d:%02d", p.Hour, m), Data: fmt.Sprintf("%s:%02d", cbMinute, m)}
+	})
+	return Message{
+		Text:    fmt.Sprintf("Arrive at <b>%s</b> %s at <b>%02d</b>:__. Which minute?", placeName(*p.To), dayPhrase(p.Date, now), p.Hour),
+		Buttons: [][]Button{minutes, backRow()},
+	}
 }
 
 func backRow() []Button { return []Button{{Text: "‹ Back", Data: cbBack}} }

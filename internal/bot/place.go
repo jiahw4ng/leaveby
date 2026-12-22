@@ -18,45 +18,77 @@ func (s *session) startHome(ctx context.Context) error {
 	return s.askPlace(ctx, placeHome)
 }
 
+// placeBehaviour is stepPlace: it waits for a place as text or a location.
+func placeBehaviour() stepBehaviour {
+	return stepBehaviour{view: placeView, onButton: (*session).placeButton, onInput: (*session).placeInput}
+}
+
+// placePickBehaviour is stepPlacePick: up to 5 candidates as buttons. A
+// place typed instead replaces them.
+func placePickBehaviour() stepBehaviour {
+	return stepBehaviour{view: candidatesView, onButton: (*session).pickButton, onInput: (*session).placeInput}
+}
+
+// placeConfirmBehaviour is stepPlaceConfirm: one place, Yes or No. A place
+// typed instead replaces it.
+func placeConfirmBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view: func(s *session) Message {
+			return Message{
+				Text:    confirmPlaceText(s.conv.Place.For, *s.conv.Place.Pending, s.user.Home),
+				Buttons: yesNo(),
+			}
+		},
+		onButton: (*session).confirmButton,
+		onInput:  (*session).placeInput,
+	}
+}
+
 // askPlace asks for a place as text or a location (UC07 1).
 func (s *session) askPlace(ctx context.Context, purpose string) error {
-	s.conv.Step = stepPlace
 	s.conv.Place = placeData{For: purpose}
-	switch purpose {
-	case placeHome:
-		return s.send(ctx, Message{Text: askHomeText(s.user.Home)})
-	case placeStart:
-		return s.send(ctx, Message{Text: textAskStart})
-	default: // placeDest
-		if s.conv.Plan.From != nil {
-			return s.send(ctx, Message{Text: askDestText(*s.conv.Plan.From, false)})
-		}
-		return s.prompt(ctx, Message{
-			Text:    askDestText(*s.user.Home, true),
-			Buttons: [][]Button{{{Text: "Start somewhere else", Data: cbStartElse}}},
-		})
-	}
+	return s.show(ctx, stepPlace)
 }
 
 // changePlace asks for a new start or destination for a plan already
 // searched, from the route options.
 func (s *session) changePlace(ctx context.Context, purpose string) error {
 	s.dropPrompt(ctx)
-	s.conv.Step = stepPlace
 	s.conv.Place = placeData{For: purpose, Change: true}
-	if purpose == placeDest {
-		return s.send(ctx, Message{Text: changeDestText(*s.conv.Plan.To)})
+	return s.show(ctx, stepPlace)
+}
+
+// placeView asks for the place, by what it is for.
+func placeView(s *session) Message {
+	place, plan := s.conv.Place, s.conv.Plan
+	switch {
+	case place.Retry:
+		return Message{Text: textTryAgain}
+	case place.For == placeHome:
+		return Message{Text: askHomeText(s.user.Home)}
+	case place.For == placeStart && place.Change:
+		m := Message{Text: changeStartText(s.from(), plan.From == nil)}
+		if plan.From != nil {
+			m.Buttons = [][]Button{{{Text: "🏠 Start from home", Data: cbStartHome}}}
+		}
+		return m
+	case place.For == placeStart:
+		return Message{Text: textAskStart}
+	case place.Change: // placeDest, as below
+		return Message{Text: changeDestText(*plan.To)}
+	case plan.From != nil:
+		return Message{Text: askDestText(*plan.From, false)}
+	default:
+		return Message{
+			Text:    askDestText(*s.user.Home, true),
+			Buttons: [][]Button{{{Text: "Start somewhere else", Data: cbStartElse}}},
+		}
 	}
-	text := changeStartText(s.from(), s.conv.Plan.From == nil)
-	if s.conv.Plan.From == nil {
-		return s.send(ctx, Message{Text: text})
-	}
-	return s.prompt(ctx, Message{Text: text, Buttons: [][]Button{{{Text: "🏠 Start from home", Data: cbStartHome}}}})
 }
 
 // placeButton handles "Start somewhere else" on the destination prompt
 // (UC01 1b), and "Start from home" when changing the start.
-func (s *session) placeButton(ctx context.Context, key string) (bool, error) {
+func (s *session) placeButton(ctx context.Context, key, _ string) (bool, error) {
 	place := s.conv.Place
 	switch {
 	case key == cbStartElse && place.For == placeDest && !place.Change:
@@ -73,8 +105,10 @@ func (s *session) placeButton(ctx context.Context, key string) (bool, error) {
 	}
 }
 
-// placeInput looks up text or a shared location (UC07 2).
+// placeInput looks up text or a shared location (UC07 2). The new place
+// replaces any candidates or confirmation on show.
 func (s *session) placeInput(ctx context.Context, text string, loc *core.LatLng) error {
+	s.dropPrompt(ctx)
 	if loc != nil {
 		return s.resolveLocation(ctx, *loc)
 	}
@@ -117,16 +151,12 @@ func (s *session) resolveLocation(ctx context.Context, ll core.LatLng) error {
 // confirmPlace shows one place and asks whether it is right (UC07 3). For a
 // user who has a home, it also asks whether to replace it (UC08 4).
 func (s *session) confirmPlace(ctx context.Context, p core.Place) error {
-	s.conv.Step = stepPlaceConfirm
 	s.conv.Place.Candidates = nil
 	s.conv.Place.Pending = &p
-	return s.prompt(ctx, Message{
-		Text:    confirmPlaceText(s.conv.Place.For, p, s.user.Home),
-		Buttons: yesNo(),
-	})
+	return s.show(ctx, stepPlaceConfirm)
 }
 
-func (s *session) confirmButton(ctx context.Context, key string) (bool, error) {
+func (s *session) confirmButton(ctx context.Context, key, _ string) (bool, error) {
 	p := s.conv.Place.Pending
 	if p == nil {
 		return false, nil
@@ -150,15 +180,20 @@ func (s *session) confirmButton(ctx context.Context, key string) (bool, error) {
 // offerCandidates shows up to 5 places as buttons (UC07 2b). more says that
 // others matched too (2c).
 func (s *session) offerCandidates(ctx context.Context, cands []core.Place, more bool) error {
-	s.conv.Step = stepPlacePick
 	s.conv.Place.Candidates = cands
+	s.conv.Place.More = more
 	s.conv.Place.Pending = nil
-	rows := make([][]Button, 0, len(cands)+1)
-	for i, c := range cands {
+	return s.show(ctx, stepPlacePick)
+}
+
+func candidatesView(s *session) Message {
+	place := s.conv.Place
+	rows := make([][]Button, 0, len(place.Candidates)+1)
+	for i, c := range place.Candidates {
 		rows = append(rows, []Button{{Text: candidateLabel(i, c), Data: cbPick + ":" + strconv.Itoa(i)}})
 	}
 	rows = append(rows, []Button{{Text: "None of these", Data: cbPick + ":" + cbPickNone}})
-	return s.prompt(ctx, Message{Text: candidatesText(s.conv.Place.For, cands, more), Buttons: rows})
+	return Message{Text: candidatesText(place.For, place.Candidates, place.More), Buttons: rows}
 }
 
 func (s *session) pickButton(ctx context.Context, key, value string) (bool, error) {
@@ -188,10 +223,10 @@ func (s *session) pickButton(ctx context.Context, key, value string) (bool, erro
 
 // retryPlace asks for another place (UC07 2b2a, 4a).
 func (s *session) retryPlace(ctx context.Context) error {
-	s.conv.Step = stepPlace
 	s.conv.Place.Candidates = nil
 	s.conv.Place.Pending = nil
-	return s.send(ctx, Message{Text: textTryAgain})
+	s.conv.Place.Retry = true
+	return s.show(ctx, stepPlace)
 }
 
 // placeResolved records the place and moves the flow on (UC07 5).

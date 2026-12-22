@@ -10,6 +10,28 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
+// replaceTripBehaviour is stepReplaceTrip: a trip is already scheduled,
+// replace it, Yes or No (UC02 1a).
+func replaceTripBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view: func(s *session) Message {
+			return Message{Text: replaceTripText(s.scheduled, s.now()), Buttons: yesNo()}
+		},
+		onButton: (*session).replaceTripButton,
+	}
+}
+
+// alertConfirmBehaviour is stepAlertConfirm: the trip, its latest departure
+// and alert time, Yes or No (UC02 2).
+func alertConfirmBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view: func(s *session) Message {
+			return Message{Text: confirmAlertText(s.newTrip(), s.user.LeadMin, s.now()), Buttons: yesNo()}
+		},
+		onButton: (*session).alertConfirmButton,
+	}
+}
+
 // setAlert starts UC02 for the chosen route: it asks to replace a trip
 // already scheduled (1a), then to confirm the trip and its alert time (2).
 func (s *session) setAlert(ctx context.Context) error {
@@ -23,20 +45,20 @@ func (s *session) setAlert(ctx context.Context) error {
 		return err
 	}
 	if ok {
-		s.conv.Step = stepReplaceTrip
-		return s.prompt(ctx, Message{Text: replaceTripText(old, s.now()), Buttons: yesNo()})
+		s.scheduled = old
+		return s.show(ctx, stepReplaceTrip)
 	}
-	return s.confirmAlert(ctx)
+	return s.show(ctx, stepAlertConfirm)
 }
 
 // replaceTripButton answers whether to replace the scheduled trip (UC02 1a).
-func (s *session) replaceTripButton(ctx context.Context, key string) (bool, error) {
+func (s *session) replaceTripButton(ctx context.Context, key, _ string) (bool, error) {
 	switch key {
 	case cbYes:
 		if err := s.answer(ctx, textReplacingTrip); err != nil {
 			return true, err
 		}
-		return true, s.confirmAlert(ctx)
+		return true, s.show(ctx, stepAlertConfirm)
 	case cbNo:
 		old, _, err := s.b.Store.CurrentTrip(ctx, s.user.TelegramID)
 		if err != nil {
@@ -50,15 +72,8 @@ func (s *session) replaceTripButton(ctx context.Context, key string) (bool, erro
 	}
 }
 
-// confirmAlert shows the trip, its latest departure and alert time, and asks
-// to confirm (UC02 2).
-func (s *session) confirmAlert(ctx context.Context) error {
-	s.conv.Step = stepAlertConfirm
-	return s.prompt(ctx, Message{Text: confirmAlertText(s.newTrip(), s.user.LeadMin, s.now()), Buttons: yesNo()})
-}
-
 // alertConfirmButton saves the trip (UC02 3-4) or drops it (3a).
-func (s *session) alertConfirmButton(ctx context.Context, key string) (bool, error) {
+func (s *session) alertConfirmButton(ctx context.Context, key, _ string) (bool, error) {
 	switch key {
 	case cbYes:
 		if s.departurePassed() { // the clock moved while the user decided

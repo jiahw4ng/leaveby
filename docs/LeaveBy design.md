@@ -523,6 +523,8 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 
 Multi-step flows such as `/plan` keep their state in the `conversations` table: the flow name, the current step, and data collected so far. When a text message or location arrives, the bot loads the user's conversation and passes the input to that step's handler. A new command replaces the current conversation.
 
+Everything that differs between steps is in one `stepBehaviour` per step (`internal/bot/stepbehaviour.go`): the message it shows, what its buttons do, and what typed text or a location does, if the step takes any. Shared code looks the current step up with `behaviourOf` instead of switching on it. `session.show` and `session.showIn` are the only ways to change step, so the stored step always matches the message shown. To add a step, add its constant in `state.go`, a function building its behaviour in its flow's file, and a case in `behaviourOf`.
+
 A conversation untouched for an hour is abandoned. The bot deletes these at start-up and every 10 minutes after (`Bot.RunCleanup`), using `updated_at`, which every save sets. Abandoned `/plan` conversations hold Google results (the route options, safe departures and fallbacks), and these are kept only while the user chooses. The abandoned prompt's buttons then answer "This button has expired". A step in progress during a cleanup run saves the conversation again with a new `updated_at`, so the run cannot cut it short.
 
 ### Arrival time picker

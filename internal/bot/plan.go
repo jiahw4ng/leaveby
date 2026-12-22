@@ -10,6 +10,28 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
+// relaxBehaviour is stepRelax: it offers routes outside the user's filters,
+// Yes or No (UC01 7b).
+func relaxBehaviour() stepBehaviour {
+	return stepBehaviour{
+		view: func(s *session) Message {
+			return Message{Text: relaxText(*s.conv.Plan.Result, s.user.Prefs), Buttons: yesNo()}
+		},
+		onButton: (*session).relaxButton,
+	}
+}
+
+// optionsBehaviour is stepOptions: the route options (UC01 8).
+func optionsBehaviour() stepBehaviour {
+	return stepBehaviour{view: optionsView, onButton: (*session).optionsButton}
+}
+
+// routeBehaviour is stepRoute: the chosen route, with Set alert, Map and
+// Back buttons.
+func routeBehaviour() stepBehaviour {
+	return stepBehaviour{view: routeView, onButton: (*session).routeButton}
+}
+
 // startPlan is /plan (UC01). A user without a home sets one first (1a).
 func (s *session) startPlan(ctx context.Context) error {
 	s.conv = Conversation{Flow: flowPlan}
@@ -63,8 +85,7 @@ func (s *session) search(ctx context.Context) error {
 		return s.replace(ctx, id, Message{Text: text})
 	case core.PlanFiltersExclude, core.PlanWalkExceeds:
 		p.Result = &res
-		s.conv.Step = stepRelax
-		return s.replace(ctx, id, Message{Text: relaxText(res, s.user.Prefs), Buttons: yesNo()}) // 7b
+		return s.showIn(ctx, id, stepRelax, "") // 7b
 	default:
 		p.Result = &res
 		return s.showOptions(ctx, id)
@@ -73,7 +94,7 @@ func (s *session) search(ctx context.Context) error {
 
 // relaxButton answers whether to show routes outside the user's filters
 // (UC01 7b2).
-func (s *session) relaxButton(ctx context.Context, key string) (bool, error) {
+func (s *session) relaxButton(ctx context.Context, key, _ string) (bool, error) {
 	switch key {
 	case cbYes:
 		return true, s.showOptions(ctx, s.conv.PromptID)
@@ -93,21 +114,26 @@ func (s *session) replan(ctx context.Context) error {
 	return s.search(ctx)
 }
 
-// showOptions turns message id into the route options (UC01 8), with
-// buttons to change the start, destination or arrival time (8a).
+// showOptions turns message id into the route options (UC01 8).
 func (s *session) showOptions(ctx context.Context, id int) error {
 	p := &s.conv.Plan
 	res := p.Result
 	p.Options = core.RouteOptions(res.Search.Routes, s.fareFunc(res.Prefs.FareType))
-	s.conv.Step = stepOptions
+	return s.showIn(ctx, id, stepOptions, "")
+}
+
+// optionsView lists the options, with buttons to pick one or to change the
+// start, destination or arrival time (UC01 8a).
+func optionsView(s *session) Message {
+	p := s.conv.Plan
 	buttons := lo.Map(p.Options, func(_ core.RouteOption, i int) Button {
 		return Button{Text: strconv.Itoa(i + 1), Data: cbOption + ":" + strconv.Itoa(i)}
 	})
-	return s.replace(ctx, id, Message{Text: optionsText(*p, s.now()), Buttons: [][]Button{
+	return Message{Text: optionsText(p, s.now()), Buttons: [][]Button{
 		buttons,
 		{{Text: "📍 Change start", Data: cbChangeFrom}, {Text: "🏁 Change destination", Data: cbChangeTo}},
 		{{Text: "🕐 Change arrival time", Data: cbChangeTime}},
-	}})
+	}}
 }
 
 // optionsButton picks a route, or changes the start, destination or arrival
@@ -137,70 +163,78 @@ func (s *session) optionButton(ctx context.Context, key, value string) (bool, er
 		return false, nil
 	}
 	p.Chosen = i
-	safe := s.safeDeparture(ctx)
+	s.findSafeDeparture(ctx)
 	p.SafeDeparture = nil
-	if safe.ok {
-		p.SafeDeparture = &safe.it.Start
+	if safe := p.Safe[i]; safe.OK {
+		p.SafeDeparture = &safe.Itinerary.Start
 	}
-	fb := s.fallback(ctx)
-	s.conv.Step = stepRoute
+	s.findFallback(ctx)
+	return true, s.showIn(ctx, s.conv.PromptID, stepRoute, "")
+}
+
+// routeView is the chosen route with what optionButton found for it. An
+// answer missing from Safe or Fallback is a request that failed.
+func routeView(s *session) Message {
+	p := s.conv.Plan
+	kept, found := p.Safe[p.Chosen]
+	safe := safeDeparture{it: kept.Itinerary, ok: kept.OK, failed: !found}
+	var fb *core.FallbackResult
+	if f, ok := p.Fallback[p.Chosen]; ok {
+		fb = &f
+	}
 	buttons := [][]Button{{{Text: "🔔 Set alert", Data: cbAlert}}}
 	if s.b.MapURL != "" {
 		buttons = append(buttons, []Button{{Text: "🗺 Map", WebApp: mapLink(s.b.MapURL, s.conv.PromptID)}})
 	}
-	return true, s.replace(ctx, s.conv.PromptID, Message{
-		Text:    routeText(*p, s.from(), s.user.Home, safe, fb, p.Result.Prefs, s.now()),
+	return Message{
+		Text:    routeText(p, s.from(), s.user.Home, safe, fb, p.Result.Prefs, s.now()),
 		Buttons: append(buttons, backRow()),
-	})
+	}
 }
 
-// safeDeparture finds the chosen route's safe departure. Each answer is kept
-// with the options, so going back and picking the route again costs no
-// request; a failed request is not kept, so the next pick tries again.
-func (s *session) safeDeparture(ctx context.Context) safeDeparture {
+// findSafeDeparture finds the chosen route's safe departure and keeps it in
+// Plan.Safe, so going back and picking the route again costs no request. A
+// failed request is not kept, so the next pick tries again.
+func (s *session) findSafeDeparture(ctx context.Context) {
 	p := &s.conv.Plan
-	if kept, ok := p.Safe[p.Chosen]; ok {
-		return safeDeparture{it: kept.Itinerary, ok: kept.OK}
+	if _, ok := p.Safe[p.Chosen]; ok {
+		return
 	}
 	res := p.Result
-	var safe safeDeparture
-	var err error
-	safe.it, safe.ok, err = s.b.Planner.SafeDeparture(ctx, res.Search, p.Options[p.Chosen].RouteKey, s.from().LatLng, p.To.LatLng, res.Prefs)
+	it, ok, err := s.b.Planner.SafeDeparture(ctx, res.Search, p.Options[p.Chosen].RouteKey, s.from().LatLng, p.To.LatLng, res.Prefs)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "safe departure", "user", s.user.TelegramID, "err", err)
-		return safeDeparture{failed: true}
+		return
 	}
 	if p.Safe == nil {
 		p.Safe = map[int]keptSafe{}
 	}
-	p.Safe[p.Chosen] = keptSafe{Itinerary: safe.it, OK: safe.ok}
-	return safe
+	p.Safe[p.Chosen] = keptSafe{Itinerary: it, OK: ok}
 }
 
-// fallback finds the next option after the chosen route's latest departure
-// (UC04), kept like the safe departure. It is nil if the request failed.
-func (s *session) fallback(ctx context.Context) *core.FallbackResult {
+// findFallback finds the next option after the chosen route's latest
+// departure (UC04) and keeps it in Plan.Fallback, as findSafeDeparture does.
+func (s *session) findFallback(ctx context.Context) {
 	p := &s.conv.Plan
-	if kept, ok := p.Fallback[p.Chosen]; ok {
-		return &kept
+	if _, ok := p.Fallback[p.Chosen]; ok {
+		return
 	}
 	res := p.Result
 	fb, err := s.b.Planner.Fallback(ctx, res.Search, s.from().LatLng, p.To.LatLng,
 		core.MissedDepartAt(p.Options[p.Chosen].Itinerary.Start), p.ArriveBy, res.Prefs)
 	if err != nil {
 		s.b.log().WarnContext(ctx, "fallback", "user", s.user.TelegramID, "err", err)
-		return nil
+		return
 	}
 	if p.Fallback == nil {
 		p.Fallback = map[int]core.FallbackResult{}
 	}
 	p.Fallback[p.Chosen] = fb
-	return &fb
 }
 
 // routeButton sets an alert for the chosen route (UC02), or goes back to the
 // options.
-func (s *session) routeButton(ctx context.Context, key string) (bool, error) {
+func (s *session) routeButton(ctx context.Context, key, _ string) (bool, error) {
 	switch key {
 	case cbAlert:
 		return true, s.setAlert(ctx)

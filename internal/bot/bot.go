@@ -3,7 +3,8 @@
 // Telegram library: updates come in as Update and messages go out through
 // Sender, so tests drive it with fakes (design: Testing strategy, bot).
 //
-// The files: bot.go dispatches updates, place.go resolves places (UC07,
+// The files: bot.go dispatches updates, stepbehaviour.go looks up what each
+// step of a flow shows and does, place.go resolves places (UC07,
 // UC08), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
 // time picker, trip.go sets a trip's alert (UC02) and shows or cancels the
 // trip (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
@@ -138,6 +139,8 @@ type session struct {
 	user User
 	conv Conversation
 	tap  tapped
+	// scheduled is the trip stepReplaceTrip asks to replace.
+	scheduled Trip
 }
 
 // tapped is the message whose button was tapped. A tap only edits: what the
@@ -149,6 +152,8 @@ type tapped struct {
 	msg   *Message // what the message is to show; nil leaves it as it was
 	dirty bool     // msg is not written yet
 	strip bool     // msg is nil and the message's buttons are to go
+	// notice is the short notice to show on the tap, usually none.
+	notice string
 }
 
 // loadUserSession reads the user and their conversation. Anyone who writes to the bot
@@ -227,50 +232,29 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 	}
 	s.tap.id = tap.MessageID
 	key, value, _ := strings.Cut(tap.Data, ":")
-	var notice string
+	onButton := behaviourOf(s.conv.Step).onButton
 	var handled bool
 	var err error
-	switch s.conv.Step {
-	case stepPlace:
-		handled, err = s.placeButton(ctx, key)
-	case stepPlacePick:
-		handled, err = s.pickButton(ctx, key, value)
-	case stepPlaceConfirm:
-		handled, err = s.confirmButton(ctx, key)
-	case stepDay, stepHour, stepMinute:
-		handled, err = s.timeButton(ctx, key, value)
-	case stepRelax:
-		handled, err = s.relaxButton(ctx, key)
-	case stepOptions:
-		handled, err = s.optionsButton(ctx, key, value)
-	case stepRoute:
-		handled, err = s.routeButton(ctx, key)
-	case stepReplaceTrip:
-		handled, err = s.replaceTripButton(ctx, key)
-	case stepAlertConfirm:
-		handled, err = s.alertConfirmButton(ctx, key)
-	case stepPrefs, stepPrefsPick:
-		notice, handled, err = s.prefsButton(ctx, key, value)
+	if onButton != nil {
+		handled, err = onButton(s, ctx, key, value)
 	}
 	if !handled && err == nil {
 		s.removeButtons(ctx, tap.MessageID)
 		return textExpired, nil
 	}
-	return notice, err
+	return s.tap.notice, err
 }
 
 // input handles text or a shared location.
 func (s *session) input(ctx context.Context, text string, loc *core.LatLng) error {
-	switch s.conv.Step {
-	case stepPlace, stepPlacePick, stepPlaceConfirm:
-		// A new place replaces any candidates or confirmation on show.
-		s.dropPrompt(ctx)
-		return s.placeInput(ctx, text, loc)
-	case "":
+	if s.conv.Step == "" {
 		return s.send(ctx, Message{Text: textHelp})
-	default:
+	}
+	onInput := behaviourOf(s.conv.Step).onInput
+	if onInput == nil {
 		return s.send(ctx, Message{Text: textUseButtons})
 	}
+	return onInput(s, ctx, text, loc)
 }
 
 // end finishes the flow; the conversation is deleted on save.
