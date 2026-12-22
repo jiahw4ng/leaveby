@@ -25,14 +25,15 @@ type Handler func(ctx context.Context, u bot.Update) (notice string)
 // Client is a Telegram bot. Create it with New, pass it to bot.Bot as its
 // Sender, then call Run.
 type Client struct {
-	api     *tgbot.Bot
-	log     *slog.Logger
-	handler Handler // set by Run, before polling starts
+	api       *tgbot.Bot
+	log       *slog.Logger
+	handler   Handler // set by Run, before polling starts
+	initDataK []byte  // the key Mini App launch data is signed with
 }
 
 // NewClient connects to Telegram with the bot token from BotFather and checks it.
 func NewClient(token string, log *slog.Logger) (*Client, error) {
-	c := &Client{log: log}
+	c := &Client{log: log, initDataK: initDataKey(token)}
 	api, err := tgbot.New(token,
 		tgbot.WithDefaultHandler(c.handle),
 		tgbot.WithErrorsHandler(func(err error) { log.Error("telegram", "err", err) }),
@@ -194,6 +195,9 @@ func keyboard(rows [][]bot.Button) models.ReplyMarkup {
 	return models.InlineKeyboardMarkup{
 		InlineKeyboard: lo.Map(rows, func(row []bot.Button, _ int) []models.InlineKeyboardButton {
 			return lo.Map(row, func(b bot.Button, _ int) models.InlineKeyboardButton {
+				if b.WebApp != "" {
+					return models.InlineKeyboardButton{Text: b.Text, WebApp: &models.WebAppInfo{URL: b.WebApp}}
+				}
 				return models.InlineKeyboardButton{Text: b.Text, CallbackData: b.Data}
 			})
 		}),

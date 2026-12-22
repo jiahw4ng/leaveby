@@ -7,7 +7,8 @@
 // UC08), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
 // time picker, trip.go sets a trip's alert (UC02) and shows or cancels the
 // trip (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
-// trip's messages (UC03), and format.go writes the rest.
+// trip's messages (UC03), mapview.go gives the route map its route, and
+// format.go writes the rest.
 package bot
 
 import (
@@ -62,6 +63,9 @@ type TelegramBot struct {
 	Planner  core.Planner // its Clock is the bot's clock too
 	Fares    Fares
 	Log      *slog.Logger // nil means slog.Default()
+	// MapURL is the route map Mini App's https address (internal/web); a
+	// chosen route gets a Map button opening it. Empty for no button.
+	MapURL string
 
 	locks sync.Map // Telegram user ID -> *sync.Mutex
 }

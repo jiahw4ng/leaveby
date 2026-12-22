@@ -114,6 +114,7 @@ type walkLeg struct {
 	from, to core.LatLng
 	dist     float64
 	dur      time.Duration
+	path     []string
 }
 
 // add merges a walk step into w, starting a new walk if w is nil.
@@ -124,6 +125,7 @@ func (w *walkLeg) add(s *routingpb.RouteLegStep) *walkLeg {
 	w.to = latLng(s.GetEndLocation())
 	w.dist += float64(s.GetDistanceMeters())
 	w.dur += s.GetStaticDuration().AsDuration()
+	w.path = append(w.path, path(s)...)
 	return w
 }
 
@@ -135,6 +137,7 @@ func (w *walkLeg) leg(start time.Time) core.Leg {
 		Start:    start,
 		End:      start.Add(w.dur),
 		Distance: w.dist,
+		Path:     w.path,
 	}
 }
 
@@ -156,7 +159,16 @@ func rideLeg(s *routingpb.RouteLegStep, td *routingpb.RouteLegStepTransitDetails
 		Start:          sd.GetDepartureTime().AsTime().In(clock.SGT),
 		End:            sd.GetArrivalTime().AsTime().In(clock.SGT),
 		Distance:       float64(s.GetDistanceMeters()),
+		Path:           path(s),
 	}, true
+}
+
+// path is the step's encoded polyline, if Google sent one.
+func path(s *routingpb.RouteLegStep) []string {
+	if p := s.GetPolyline().GetEncodedPolyline(); p != "" {
+		return []string{p}
+	}
+	return nil
 }
 
 // legMode maps Google's vehicle type to core's leg mode. In Singapore every

@@ -52,6 +52,12 @@ type Leg struct {
 	// leg matched to LTA's stops: then it is LTA's route distance between
 	// them (BusRoutes), the distance fares are charged on.
 	Distance float64 `json:"distance"`
+	// Path is the leg's line for the route map: Google encoded polylines,
+	// in travel order. A walk merged from several of Google's steps has one
+	// per step. Empty unless the router was asked for polylines (see
+	// google.Client.Polylines). Google's terms allow drawing it on a Google
+	// map only.
+	Path []string `json:"path,omitempty"`
 }
 
 // Itinerary is one way to make the trip.

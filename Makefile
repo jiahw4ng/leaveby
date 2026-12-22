@@ -1,7 +1,7 @@
 GOLANGCI_LINT_VERSION := v2.16.0
 SQLC_VERSION := v1.31.1
 
-.PHONY: help tools gen gen-check db fmt fmt-check lint vet test test-race cover build check bot try lta-data
+.PHONY: help tools gen gen-check db fmt fmt-check lint vet test test-race cover build web web-check check bot try lta-data
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -43,7 +43,15 @@ cover: ## Run tests with coverage
 build: ## Build all packages
 	go build ./...
 
-check: gen-check fmt-check lint test-race ## Everything CI would run (store tests need Docker)
+web: ## Build the route map app (frontend/) into internal/web/dist; needs Node
+	cd frontend && npm ci && npm run build
+
+web-check: ## Test the route map app and fail if its committed build is out of date
+	cd frontend && npm ci && npm test && npm run build
+	@test -z "$$(git status --porcelain -- internal/web/dist)" || \
+		{ echo "internal/web/dist is out of date: run make web and commit it"; git status --short -- internal/web/dist; exit 1; }
+
+check: gen-check fmt-check lint test-race web-check ## Everything CI would run (store tests need Docker)
 
 bot: ## Run the Telegram bot (needs DATABASE_URL, TELEGRAM_BOT_TOKEN, GOOGLE_MAPS_API_KEY, LTA_ACCOUNT_KEY, ONEMAP_EMAIL, ONEMAP_PASSWORD; see make db)
 	go run ./cmd/leaveby

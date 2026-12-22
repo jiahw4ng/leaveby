@@ -98,3 +98,13 @@ func TestPlan_NoRetryOnQuotaOrClientError(t *testing.T) {
 		require.Equal(t, int32(1), f.requests.Load(), "status %d", status)
 	}
 }
+
+func TestPlan_AsksForPolylinesOnlyWhenSet(t *testing.T) {
+	f := &fakeGoogle{}
+	c := newTestClient(t, f)
+	c.Polylines = true
+
+	_, err := c.Plan(context.Background(), query())
+	require.NoError(t, err)
+	require.Equal(t, fieldMask+",routes.legs.steps.polyline.encodedPolyline", f.lastReq.Header.Get("X-Goog-FieldMask"))
+}
