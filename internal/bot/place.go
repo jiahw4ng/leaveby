@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/lo"
+
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
@@ -188,10 +190,7 @@ func (s *session) offerCandidates(ctx context.Context, cands []core.Place, more 
 
 func candidatesView(s *session) Message {
 	place := s.conv.Place
-	rows := make([][]Button, 0, len(place.Candidates)+1)
-	for i, c := range place.Candidates {
-		rows = append(rows, []Button{{Text: candidateLabel(i, c), Data: cbPick + ":" + strconv.Itoa(i)}})
-	}
+	rows := numberRows(len(place.Candidates), func(i int) string { return cbPick + ":" + strconv.Itoa(i) })
 	rows = append(rows, []Button{{Text: "None of these", Data: cbPick + ":" + cbPickNone}})
 	return Message{Text: candidatesText(place.For, place.Candidates, place.More), Buttons: rows}
 }
@@ -259,6 +258,16 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		}
 		return s.askDay(ctx)
 	}
+}
+
+// numbersPerRow is how many numbered buttons fit side by side on a phone.
+const numbersPerRow = 5
+
+// numberRows are buttons "1" to "n" for a list numbered in the message, the
+// button of item i carrying data(i). Telegram cuts long button text in the
+// middle, so names and times go in the message.
+func numberRows(n int, data func(i int) string) [][]Button {
+	return lo.Chunk(lo.Times(n, func(i int) Button { return Button{Text: strconv.Itoa(i + 1), Data: data(i)} }), numbersPerRow)
 }
 
 func yesNo() [][]Button {

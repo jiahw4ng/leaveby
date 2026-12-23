@@ -1,10 +1,10 @@
--- Trips keep no itinerary (design: Storing trips). A user's current trip is
--- looked up by Telegram user ID, through users.
+-- Trips keep no itinerary (design: Storing trips). A user's trips are looked
+-- up by Telegram user ID, through users.
 
--- GetCurrentTrip is the user's scheduled trip, or else the last one whose
--- latest departure passed, which they may be on. A trip that ended with a
--- fallback message is left out: its route no longer arrives on time.
--- name: GetCurrentTrip :one
+-- ListUpcomingTrips is the user's trips that are scheduled or under way: past
+-- their latest departure, but not yet at their arrival time. A trip that ended
+-- with a fallback message is left out: its route no longer arrives on time.
+-- name: ListUpcomingTrips :many
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
@@ -15,16 +15,36 @@ FROM trips t
 JOIN users u ON u.id = t.user_id
 JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
-WHERE u.telegram_user_id = $1 AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
-ORDER BY (t.status = 'scheduled') DESC, t.id DESC
-LIMIT 1;
+WHERE u.telegram_user_id = sqlc.arg(telegram_user_id) AND t.arrive_by > sqlc.arg(now)
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+ORDER BY t.latest_departure, t.id;
 
--- CloseScheduledTrip ends the user's scheduled trip, if any, before a new
--- one is saved: expired if its latest departure has passed, else cancelled.
--- name: CloseScheduledTrip :exec
-UPDATE trips
-SET status = CASE WHEN latest_departure <= now() THEN 'expired' ELSE 'cancelled' END
-WHERE user_id = $1 AND status = 'scheduled';
+-- GetTrip is one trip of the user, under the same conditions but for the
+-- arrival time, which may have passed.
+-- name: GetTrip :one
+SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE u.telegram_user_id = sqlc.arg(telegram_user_id) AND t.id = sqlc.arg(trip_id)
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL;
+
+-- LockUser makes other transactions saving a trip for the user wait for this
+-- one, so two at once cannot pass the limit CountTripsToCome checks.
+-- name: LockUser :exec
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE;
+
+-- CountTripsToCome counts the user's scheduled trips. One whose latest
+-- departure has passed is over, though its job may not have expired it yet.
+-- name: CountTripsToCome :one
+SELECT count(*) FROM trips
+WHERE user_id = $1 AND status = 'scheduled' AND latest_departure > now();
 
 -- CancelTrip cancels a trip of the user that is still scheduled.
 -- name: CancelTrip :execrows
@@ -59,10 +79,9 @@ JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
 WHERE t.id = $1;
 
--- MoveAlert moves the alert of the user's scheduled trip to a new lead time,
--- and returns the trip. It returns none if there is no trip to come, or its
--- alert has been sent.
--- name: MoveAlert :one
+-- MoveAlerts moves the unsent alerts of the user's trips to come to a new
+-- lead time, and returns those trips.
+-- name: MoveAlerts :many
 UPDATE trips
 SET alert_at = latest_departure - make_interval(mins => sqlc.arg(lead_minutes)::integer)
 WHERE user_id = sqlc.arg(user_id) AND status = 'scheduled'

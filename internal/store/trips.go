@@ -16,16 +16,29 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/store/storedb"
 )
 
-// CurrentTrip returns the user's scheduled trip, or if there is none the last
-// one to pass its latest departure (see bot.Store). Times are in SGT.
-func (s *Store) CurrentTrip(ctx context.Context, telegramID int64) (bot.Trip, bool, error) {
-	r, err := s.q.GetCurrentTrip(ctx, telegramID)
+// UpcomingTrips returns the user's trips that are scheduled or under way at
+// now, soonest first (see bot.Store). Times are in SGT.
+func (s *Store) UpcomingTrips(ctx context.Context, telegramID int64, now time.Time) ([]bot.Trip, error) {
+	rows, err := s.q.ListUpcomingTrips(ctx, storedb.ListUpcomingTripsParams{TelegramUserID: telegramID, Now: now})
+	if err != nil {
+		return nil, fmt.Errorf("store: load upcoming trips: %w", err)
+	}
+	return lo.Map(rows, func(r storedb.ListUpcomingTripsRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) }), nil
+}
+
+// Trip returns the user's trip tripID (see bot.Store). Times are in SGT.
+func (s *Store) Trip(ctx context.Context, telegramID, tripID int64) (bot.Trip, bool, error) {
+	r, err := s.q.GetTrip(ctx, storedb.GetTripParams{TelegramUserID: telegramID, TripID: tripID})
 	if isNoRows(err) {
 		return bot.Trip{}, false, nil
 	}
 	if err != nil {
-		return bot.Trip{}, false, fmt.Errorf("store: load current trip: %w", err)
+		return bot.Trip{}, false, fmt.Errorf("store: load trip %d: %w", tripID, err)
 	}
+	return trip(r), true, nil
+}
+
+func trip(r storedb.GetTripRow) bot.Trip {
 	return bot.Trip{
 		ID:       r.ID,
 		From:     place(r.FromLabel, r.FromLat, r.FromLng, r.FromAddress, r.FromPostalCode),
@@ -40,19 +53,28 @@ func (s *Store) CurrentTrip(ctx context.Context, telegramID int64) (bot.Trip, bo
 			RailStations:    r.RailStations,
 		},
 		AlertAt: sgt(r.AlertAt),
-	}, true, nil
+	}
 }
 
-// ScheduleTrip closes the user's scheduled trip, if any, and saves t in its
-// place with its RecheckTrip job, in one transaction. A place equal to the
-// user's home reuses the home's row; others get new rows. The closed trip's
-// job finds it no longer scheduled and ends.
+// ScheduleTrip saves t with its RecheckTrip job, in one transaction, or
+// returns bot.ErrTooManyTrips. A place equal to the user's home reuses the
+// home's row; others get new rows.
 func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) (int64, error) {
 	var id int64
 	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
 		u, err := q.GetUser(ctx, telegramID)
 		if err != nil {
 			return fmt.Errorf("user %d: %w", telegramID, err)
+		}
+		if err := q.LockUser(ctx, u.ID); err != nil {
+			return err
+		}
+		n, err := q.CountTripsToCome(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if n >= bot.MaxScheduledTrips {
+			return bot.ErrTooManyTrips
 		}
 		placeID := func(p core.Place) (int64, error) {
 			if u.HomePlaceID != nil && u.HomeLat != nil && u.HomeLng != nil &&
@@ -67,9 +89,6 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 		}
 		to, err := placeID(t.To)
 		if err != nil {
-			return err
-		}
-		if err := q.CloseScheduledTrip(ctx, u.ID); err != nil {
 			return err
 		}
 		stations := t.Plan.RailStations
@@ -113,19 +132,26 @@ func (s *Store) CancelTrip(ctx context.Context, telegramID, tripID int64) (bool,
 	return n > 0, nil
 }
 
-// moveAlert moves the unsent alert of the user's scheduled trip, if any, to
-// leadMin before its latest departure. The trip's job may be waiting for a
-// time that is now too late, so it runs at once, and waits again if nothing
-// is due (jobs.Worker). A job already running is left alone: it reads the
-// lead time on its next run.
-func (s *Store) moveAlert(ctx context.Context, tx pgx.Tx, q *storedb.Queries, userID int64, leadMin int) error {
-	t, err := q.MoveAlert(ctx, storedb.MoveAlertParams{UserID: userID, LeadMinutes: int32(leadMin)})
-	if isNoRows(err) {
-		return nil
-	}
+// moveAlerts moves the unsent alerts of the user's scheduled trips to leadMin
+// before their latest departures.
+func (s *Store) moveAlerts(ctx context.Context, tx pgx.Tx, q *storedb.Queries, userID int64, leadMin int) error {
+	trips, err := q.MoveAlerts(ctx, storedb.MoveAlertsParams{UserID: userID, LeadMinutes: int32(leadMin)})
 	if err != nil {
-		return fmt.Errorf("move alert: %w", err)
+		return fmt.Errorf("move alerts: %w", err)
 	}
+	for _, t := range trips {
+		if err := s.wakeJob(ctx, tx, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// wakeJob runs the job of a trip whose alert has moved. The job may be
+// waiting for a time that is now too late, so it runs at once, and waits
+// again if nothing is due (jobs.Worker). A job already running is left alone:
+// it reads the lead time on its next run.
+func (s *Store) wakeJob(ctx context.Context, tx pgx.Tx, t storedb.MoveAlertsRow) error {
 	// The job is unique per trip, so inserting it finds the one there is.
 	first := jobs.FirstRun(core.TripPlan{LatestDeparture: t.LatestDeparture}, t.AlertAt)
 	res, err := s.river.InsertTx(ctx, tx, jobs.RecheckTripArgs{TripID: t.ID}, &river.InsertOpts{ScheduledAt: first})

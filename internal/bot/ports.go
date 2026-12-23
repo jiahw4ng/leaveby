@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
@@ -104,6 +105,13 @@ type Trip struct {
 	AlertAt time.Time
 }
 
+// MaxScheduledTrips is the most trips a user may have scheduled at once.
+const MaxScheduledTrips = 10
+
+// ErrTooManyTrips is Store.ScheduleTrip refusing a trip because the user has
+// MaxScheduledTrips already.
+var ErrTooManyTrips = errors.New("too many scheduled trips")
+
 // Store keeps users and their conversations, keyed by Telegram user ID.
 type Store interface {
 	// User returns the user; ok is false if there is none.
@@ -118,15 +126,18 @@ type Store interface {
 	// cutoff, and returns how many there were.
 	DeleteIdleConversations(ctx context.Context, cutoff time.Time) (int64, error)
 
-	// CurrentTrip returns the user's scheduled trip, or if there is none the
-	// last one to pass its latest departure, which they may be on; ok is
-	// false if there is neither. Even its arrival time may have passed. A
-	// trip cancelled, or ended by a fallback message, does not count.
-	CurrentTrip(ctx context.Context, telegramID int64) (t Trip, ok bool, err error)
-	// ScheduleTrip saves t as the user's scheduled trip and returns its ID.
-	// Any trip already scheduled is closed in the same step (cancelled, or
-	// expired if its latest departure has passed), so a failed save keeps it
-	// (UC02 guarantees). The user must exist.
+	// UpcomingTrips returns the user's trips that are scheduled, or under way
+	// at now: past their latest departure but not yet at their arrival time.
+	// The soonest to leave comes first. A trip cancelled, or ended by a
+	// fallback message, does not count.
+	UpcomingTrips(ctx context.Context, telegramID int64, now time.Time) ([]Trip, error)
+	// Trip returns the user's trip tripID; ok is false if it is not theirs, or
+	// was cancelled or ended by a fallback message. Even its arrival time may
+	// have passed.
+	Trip(ctx context.Context, telegramID, tripID int64) (t Trip, ok bool, err error)
+	// ScheduleTrip saves t as a scheduled trip and returns its ID. It returns
+	// ErrTooManyTrips if the user has MaxScheduledTrips still to leave. The
+	// user must exist.
 	ScheduleTrip(ctx context.Context, telegramID int64, t Trip) (id int64, err error)
 	// CancelTrip cancels the user's trip tripID, which ends its alerts and
 	// rechecks. ok is false, and nothing changes, if it is not scheduled or

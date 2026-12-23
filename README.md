@@ -12,12 +12,12 @@ transport data and messages you when it's time to go.
 - **Gives you a margin.** For the route you pick, it also shows a safe departure time that gets you there early, and what happens if you miss the latest one.
 - **Alerts you before you need to leave.** It rechecks a scheduled trip against live bus arrivals and train service alerts every 5 minutes, then every minute in the last 10. If buses run early or a line is disrupted, it sends you the new time or a new route.
 
-You can have one scheduled trip at a time.
+You can have up to 10 scheduled trips at a time.
 
 | Command | Use |
 | --- | --- |
 | `/plan` | Find the latest time to leave, and set an alert |
-| `/trip` | See your trip until its arrival time, or cancel it before you leave |
+| `/trips` | See your trips until their arrival times, or cancel one before you leave |
 | `/home` | Change your home, where trips start by default |
 | `/prefs` | Change transport modes, maximum walk, buffer, alert time and fare type |
 | `/cancel` | Stop what you are doing |

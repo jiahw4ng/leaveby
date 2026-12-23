@@ -39,7 +39,6 @@ const (
 	stepRelax        = "relax"         // offer routes outside the user's filters, Yes or No (UC01 7b)
 	stepOptions      = "options"       // route options shown (UC01 8)
 	stepRoute        = "route"         // chosen route shown, with the UC02 and Back buttons
-	stepReplaceTrip  = "replace_trip"  // a trip is already scheduled: replace it, Yes or No (UC02 1a)
 	stepAlertConfirm = "alert_confirm" // trip and alert time shown, Yes or No (UC02 2)
 	stepPrefs        = "prefs"         // preferences menu shown (UC05 2)
 	stepPrefsPick    = "prefs_pick"    // a picker for one setting shown (UC05 3)
@@ -119,8 +118,10 @@ const (
 	cbChangeTime = "when"  // change the arrival time, from the route options
 	cbAlert      = "alert" // set an alert for the chosen route (UC02)
 	cbPref       = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
-	// trip:<trip ID>:<action>. These belong to the trip, not the current
-	// flow, so they work for as long as the trip is scheduled (UC09).
+	// trip:<trip ID>:<action>, or trip:list. These belong to the user's
+	// trips, not the current flow, so they work at any time (UC09).
 	cbTrip       = "trip"
-	cbTripCancel = "cancel"
+	cbTripList   = "list" // trip:list, the list of trips
+	cbTripShow   = "show"
+	cbTripCancel = "cancel" // while the trip is scheduled
 )

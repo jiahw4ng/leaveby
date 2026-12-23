@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 19, 2026
 
-Nine use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home and viewing the scheduled trip.
+Nine use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home and viewing scheduled trips.
 
 - **System:** LeaveBy (LB), which tells a commuter the latest time to leave by public transport and alerts them before it passes.
 - **Primary actor:** User, a commuter who uses LB through its Telegram bot. LB shows results and sends alerts as Telegram messages.
@@ -14,17 +14,17 @@ Nine use cases cover LeaveBy (LB): finding the latest departure, setting and rec
 
 **Alert time:** the latest departure time minus the User's lead time (UC05).
 
-**One trip at a time:** a User has at most one scheduled trip. Setting an alert for a new trip replaces the existing one after the User confirms (UC02).
+**Several trips at once:** a User may have up to 10 scheduled trips, each with its own alerts. A trip whose latest departure has passed no longer counts.
 
 **Public transport route:** a route with at least one bus, MRT or LRT leg whose total walking is within the User's maximum walking distance (UC05), or a longer distance the User has accepted for this search (UC01 extension 7d). A walk-only route counts only if it is within that distance; otherwise LB treats it as no route.
 
 **Not built yet:**
 
 - UC03: the "I'm on my way", "Cancel trip" and "Missed it" buttons (\*f-\*h).
-- UC05: the warning when new preferences leave the scheduled trip without an on-time route (4a).
+- UC05: the warning when new preferences leave a scheduled trip without an on-time route (4a).
 - UC06: all of it, as a future idea.
 - UC08: recalculating a scheduled trip that starts from home when home changes (6a).
-- UC09: the "Missed it" button (2c).
+- UC09: the "Missed it" button (4b).
 
 ## UC01 Find latest departure
 
@@ -151,7 +151,7 @@ flowchart TD
 
 **Preconditions:** The User has selected a route and LB has shown its latest departure (UC01).
 
-**Guarantees:** The trip is saved and its alert scheduled only if the User confirms. An existing trip is replaced only when the new one is saved. The alert time is always the latest departure time minus the User's lead time, so it moves if the latest departure moves (UC03) or the User changes their lead time (UC05).
+**Guarantees:** The trip is saved and its alert scheduled only if the User confirms. Trips already scheduled are not affected. The alert time is always the latest departure time minus the User's lead time, so it moves if the latest departure moves (UC03) or the User changes their lead time (UC05).
 
 **MSS:**
 
@@ -164,12 +164,8 @@ Use case ends.
 
 **Extensions:**
 
-- 1a. User already has a scheduled trip.
-  - 1a1. LB shows the existing trip and asks whether to replace it.
-  - 1a2. User confirms.
-  - Use case resumes from step 2. At step 4, LB cancels the existing trip and its alerts before saving the new one.
-- 1a2a. User declines.
-  - LB keeps the existing trip.
+- 1a. User already has 10 scheduled trips.
+  - 1a1. LB says so and suggests cancelling one (UC09).
   - Use case ends.
 - 1b. The route's latest departure has already passed.
   - 1b1. LB says so and suggests planning again (UC01).
@@ -191,11 +187,8 @@ flowchart TD
     S((Start)) --> A[User chooses to set an alert for the displayed trip]
     A --> LD{Latest departure already passed?}
     LD -->|yes| LP[LB says so and suggests planning again] --> E
-    LD -->|no| X{User already has a scheduled trip?}
-    X -->|yes| XR[LB shows existing trip, asks whether to replace it]
-    XR --> XC{User confirms?}
-    XC -->|no| E(((End)))
-    XC -->|yes| CF
+    LD -->|no| X{User already has 10 scheduled trips?}
+    X -->|yes| XR[LB says so and suggests cancelling one] --> E(((End)))
     X -->|no| CF[LB shows trip, latest departure and alert time]
     CF --> P{Alert time already passed?}
     P -->|yes| I[LB says the alert will be sent straight away] --> OK
@@ -203,7 +196,7 @@ flowchart TD
     OK -->|no| E
     OK -->|yes| LD2{Latest departure passed meanwhile?}
     LD2 -->|yes| LP
-    LD2 -->|no| SV[LB cancels any existing trip, saves the new trip, schedules rechecks and alert] --> E
+    LD2 -->|no| SV[LB saves the trip, schedules rechecks and alert] --> E
 ```
 
 ## UC03 Receive departure alert
@@ -348,7 +341,7 @@ flowchart TD
 
 **Preconditions:** None.
 
-**Guarantees:** Preferences are saved only if at least one transport mode is on. Saved preferences apply to future searches and to the scheduled trip, if any.
+**Guarantees:** Preferences are saved only if at least one transport mode is on. Saved preferences apply to future searches and to scheduled trips, if any.
 
 **MSS:**
 
@@ -368,12 +361,12 @@ Use case ends.
   - 3a2. User turns a mode back on.
   - Steps 3a1-3a2 are repeated until at least one mode is on.
   - Use case resumes from step 4.
-- 4a. The scheduled trip has no on-time route under the new preferences.
+- 4a. A scheduled trip has no on-time route under the new preferences.
   - 4a1. LB warns the User, naming the affected trip.
   - 4a2. User chooses to keep the new preferences or revert.
   - Use case ends.
-- 4b. The User changed the lead time and has a scheduled trip.
-  - 4b1. LB moves the trip's alert time (UC03 extension \*j).
+- 4b. The User changed the lead time and has scheduled trips.
+  - 4b1. LB moves the alert time of each trip whose alert has not been sent (UC03 extension \*j).
   - Use case ends.
 - \*a. At any time, User chooses to cancel.
   - \*a1. LB discards the changes.
@@ -463,14 +456,14 @@ Use case ends.
   - 2a1. LB requests the full name, a building or street name, a nearby MRT station, a postal code or a Telegram location instead.
   - Use case resumes from step 1.
 - 2b. LB finds 2 to 5 matching places after removing duplicates that share the same location (text input only).
-  - 2b1. LB shows the places as buttons, with a "None of these" option.
+  - 2b1. LB lists the places, with a numbered button for each and a "None of these" option.
   - 2b2. User selects a place.
   - Use case resumes from step 5.
 - 2b2a. User selects "None of these".
   - 2b2a1. LB requests another place name, postal code, address or Telegram location.
   - Use case resumes from step 1.
 - 2c. LB finds more than 5 matching places after removing duplicates (text input only).
-  - 2c1. LB shows the 5 best places as buttons, with a "None of these" option, and invites the User to send a fuller name, a street name or a postal code.
+  - 2c1. LB lists the 5 best places, with a numbered button for each and a "None of these" option, and invites the User to send a fuller name, a street name or a postal code.
   - 2c2. User selects a place.
   - Use case resumes from step 5.
 - 2c2a. User sends more detail instead.
@@ -501,9 +494,9 @@ flowchart TD
     PS -->|no| PD[LB asks to try again or share a location] --> A
     PS -->|yes| N{How many matches?}
     N -->|none| Z[LB asks for full name, street, nearby MRT, postal code or location] --> A
-    N -->|more than 5| NR[LB shows the best 5 as buttons plus None of these, and invites more detail]
+    N -->|more than 5| NR[LB lists the best 5 with buttons plus None of these, and invites more detail]
     NR --> PK
-    N -->|2 to 5| DD[LB shows them as buttons plus None of these]
+    N -->|2 to 5| DD[LB lists them with buttons plus None of these]
     DD --> PK{User picks a place?}
     PK -->|sends more detail| A
     PK -->|None of these| P2[LB asks for another place or location] --> A
@@ -569,39 +562,46 @@ flowchart TD
     T -->|yes| RC[LB recalculates the trip's latest departure] --> E
 ```
 
-## UC09 View scheduled trip
+## UC09 View scheduled trips
 
 **System:** LeaveBy (LB)
 
-**Use case:** UC09 - View Scheduled Trip
+**Use case:** UC09 - View Scheduled Trips
 
 **Actor:** User
 
 **Preconditions:** None.
 
-**Guarantees:** LB shows the scheduled trip, or says there is none. The trip changes only if the User taps a button.
+**Guarantees:** LB shows the scheduled trips, or says there are none. A trip changes only if the User taps a button.
 
 **MSS:**
 
-1. User chooses to view their scheduled trip.
-2. LB shows the destination, arrival time, route, latest departure time, safe departure time and alert time, with "Cancel trip" and "Missed it" buttons. If the routing service still offers the route, LB adds it step by step.
+1. User chooses to view their scheduled trips.
+2. LB lists the trips that are scheduled or under way (3b), the soonest to leave first, each with its arrival time, start and destination.
+3. User picks a trip.
+4. LB shows the start, destination, arrival time, route, latest departure time, safe departure time and alert time, with "Cancel trip", "Missed it" and "Back" buttons. If the routing service still offers the route, LB adds it step by step.
 
 Use case ends.
 
 **Extensions:**
 
-- 2a. User has no scheduled trip, and none under way (2d).
+- 2a. User has no scheduled trip, and none under way (3b).
   - 2a1. LB says so and suggests planning one (UC01).
   - Use case ends.
-- 2b. User taps "Cancel trip".
-  - 2b1. LB stops alerts and rechecks, and removes the trip.
+- 3a. The trip is over since LB listed it.
+  - 3a1. LB says the trip is no longer scheduled.
+  - Use case resumes from step 2.
+- 3b. The trip's latest departure has passed, but its arrival time has not.
+  - 3b1. LB shows the start, destination, arrival time, latest departure time and route, for a User on the way, with only the "Back" button. A trip that ended with a fallback message (UC03 \*d) is not listed.
   - Use case ends.
-- 2b1a. The trip is over or has been replaced since LB showed it.
-  - 2b1a1. LB says the trip is no longer scheduled and removes the button. Any newer trip is kept.
+- 4a. User taps "Cancel trip".
+  - 4a1. LB stops the trip's alerts and rechecks, and removes it. Other trips are kept.
   - Use case ends.
-- 2c. User taps "Missed it".
-  - 2c1. LB stops rechecking and performs UC04 View Missed-Departure Fallback.
+- 4a1a. The trip is over since LB showed it.
+  - 4a1a1. LB says the trip is no longer scheduled and removes the buttons.
   - Use case ends.
-- 2d. The trip's latest departure has passed, but its arrival time has not, and no newer trip is scheduled.
-  - 2d1. LB shows the destination, arrival time, latest departure time and route, for a User on the way, without the buttons. A trip that ended with a fallback message (UC03 \*d) is not shown.
+- 4b. User taps "Missed it".
+  - 4b1. LB stops rechecking and performs UC04 View Missed-Departure Fallback.
   - Use case ends.
+- 4c. User taps "Back".
+  - Use case resumes from step 2.

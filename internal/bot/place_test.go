@@ -56,9 +56,9 @@ func TestPlace_Candidates(t *testing.T) {
 	h.command("home")
 	h.text("tampines")
 	requireContains(t, h.last(), "Multiple matches found. Which one exactly?\n\n1️⃣ <b>TAMPINES MALL</b>\n4 TAMPINES CENTRAL 5 SINGAPORE 529510\n\n2️⃣ ")
-	require.Equal(t, []string{"1. TAMPINES MALL", "2. TAMPINES HUB", "3. TAMPINES WEST CC", "None of these"}, h.labels())
+	require.Equal(t, []string{"1", "2", "3", "None of these"}, h.labels())
 
-	h.tap("2. TAMPINES HUB")
+	h.tap("2")
 	// A first home needs no second confirmation (UC08 1a).
 	require.Equal(t, tampines[1], *h.user().Home)
 	require.False(t, h.inFlow())
@@ -69,7 +69,7 @@ func TestPlace_CandidateForExistingHomeAsksToReplace(t *testing.T) {
 	h.setHome()
 	h.command("home")
 	h.text("tampines")
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 	requireContains(t, h.last(), "Replace your home", "TAMPINES MALL")
 	h.tap("Yes")
 	require.Equal(t, tampines[0], *h.user().Home)
@@ -106,9 +106,9 @@ func TestPlace_TooManyOffersTheFirstFive(t *testing.T) {
 	h.command("home")
 	h.text("bedok")
 	requireContains(t, h.last(), "Which one exactly?", "Your home not here? Send a fuller name, a street name or a postal code.")
-	require.Equal(t, []string{"1. BEDOK 0", "2. BEDOK 1", "3. BEDOK 2", "4. BEDOK 3", "5. BEDOK 4", "None of these"}, h.labels())
+	require.Equal(t, []string{"1", "2", "3", "4", "5", "None of these"}, h.labels())
 
-	h.tap("5. BEDOK 4")
+	h.tap("5")
 	require.Equal(t, many[4], *h.user().Home)
 }
 

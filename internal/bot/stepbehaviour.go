@@ -50,8 +50,6 @@ func behaviourOf(step string) stepBehaviour {
 		return optionsBehaviour()
 	case stepRoute:
 		return routeBehaviour()
-	case stepReplaceTrip:
-		return replaceTripBehaviour()
 	case stepAlertConfirm:
 		return alertConfirmBehaviour()
 	case stepPrefs:
@@ -64,7 +62,7 @@ func behaviourOf(step string) stepBehaviour {
 }
 
 // showNextStep moves the conversation to step and says its message, as say does.
-// showNextStep and showIn are the only ways to change step, so the step always
+// showNextStep and redoStep are the only ways to change step, so the step always
 // matches the message the user sees.
 func (s *session) showNextStep(ctx context.Context, newStep string) error {
 	s.conv.Step = newStep

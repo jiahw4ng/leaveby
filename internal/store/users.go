@@ -52,7 +52,7 @@ func getUser(ctx context.Context, q *storedb.Queries, telegramID int64) (bot.Use
 // SaveUser creates or updates the user. A home that differs from the stored
 // one becomes a new places row; the old row is kept, since trips may refer to
 // it. A nil home clears the user's home. A changed lead time also moves the
-// alert of the user's scheduled trip (UC03 *j).
+// alerts of the user's scheduled trips (UC03 *j).
 func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
 		old, existed, err := getUser(ctx, q, u.TelegramID)
@@ -74,7 +74,7 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 			return err
 		}
 		if existed && old.LeadMin != u.LeadMin {
-			if err := s.moveAlert(ctx, tx, q, row.ID, u.LeadMin); err != nil {
+			if err := s.moveAlerts(ctx, tx, q, row.ID, u.LeadMin); err != nil {
 				return err
 			}
 		}

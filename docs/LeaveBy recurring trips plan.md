@@ -15,11 +15,11 @@
   - Manage trips → Manage ad-hoc trips and Manage recurring trips
 - Manage places and Change preferences go straight into their flows (section 6 and /prefs respectively).
 - A button starts its flow the way the command does, in the same message (a tap edits, as elsewhere). The menu's buttons are live only while it is the current prompt; typing a command still works.
-- Slash commands stay as shortcuts: /plan, /recurring, /trip, /places (replaces /home, which becomes an alias), /prefs, /cancel. The /help and welcome texts point to /start.
+- Slash commands stay as shortcuts: /plan, /recurring, /trips, /places (replaces /home, which becomes an alias), /prefs, /cancel. The /help and welcome texts point to /start.
 
 ## 3. Manage trips
-- Ad-hoc: a list of upcoming trips that aren't recurring, one button each ("Mon 09:00 Home → NUS"). When tapped, shows the current /trip view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back. /trip opens this list.
-- Recurring: the series, one button each ("Mon, Wed, Fri 09:00 Home → NUS"). When tapped, shows its details and its next trip, with ⏭ Skip next button (cancels the nearest upcoming trip only), 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
+- Ad-hoc: a list of upcoming trips that aren't recurring, numbered in the message ("1️⃣ Mon 5 Jan, 09:00 · leave by 08:22", then "Start: Home" and "Dest: NUS" on their own lines) with numbered buttons, since Telegram cuts long button text in the middle. When tapped, shows the current /trips view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back. /trips opens this list.
+- Recurring: the series, numbered in the message ("1️⃣ Mon, Wed, Fri 09:00", then the same Start and Dest lines) with numbered buttons. When tapped, shows its details and its next trip, with ⏭ Skip next button (cancels the nearest upcoming trip only), 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
 - At most 5 recurring series per user; at the cap, "Plan recurring trip" must says so.
 
 ## 4. Choosing a start and destination (shared by /plan and /recurring)
@@ -71,16 +71,16 @@ Every phase ends with its tests, its docs and `make check`. Each new step needs 
 - [x] Commit the `stepBehaviour` refactor (67c22ff)
 
 ### Phase 1: Several trips at once (section 1, ad-hoc part of 3)
-/trip becomes a list here, since it can only show one trip today.
-- [ ] Migration 00002: drop `one_scheduled_trip_per_user`
-- [ ] Store and MemStore: `UpcomingTrips` and `Trip(telegramID, tripID)` replace `CurrentTrip`
-- [ ] `ScheduleTrip`: stop closing the old trip, refuse an 11th, remove `CloseScheduledTrip`
-- [ ] `moveAlert`: move every scheduled trip's unsent alert and job
-- [ ] Alert texts: check that each one names the destination and arrival time
-- [ ] Bot: remove `stepReplaceTrip`, tell the user at the 10-trip cap, cancel by trip ID
-- [ ] Bot: /trip lists the trips, and tapping one shows it with ❌ Cancel and ⬅ Back
-- [ ] Tests: two trips side by side, the cap, cancelling one of two, a lead time change moving both alerts
-- [ ] Docs: UC02, UC09, data model, "One trip at a time"
+/trips becomes a list here, since it can only show one trip today.
+- [x] Migration 00002: drop `one_scheduled_trip_per_user`
+- [x] Store and MemStore: `UpcomingTrips` and `Trip(telegramID, tripID)` replace `CurrentTrip`
+- [x] `ScheduleTrip`: stop closing the old trip, refuse an 11th, remove `CloseScheduledTrip`
+- [x] `moveAlert`: move every scheduled trip's unsent alert and job
+- [x] Alert texts: check that each one names the destination and arrival time
+- [x] Bot: remove `stepReplaceTrip`, tell the user at the 10-trip cap, cancel by trip ID
+- [x] Bot: /trips lists the trips, and tapping one shows it with ❌ Cancel and ⬅ Back
+- [x] Tests: two trips side by side, the cap, cancelling one of two, a lead time change moving both alerts
+- [x] Docs: UC02, UC09, data model, "One trip at a time"
 
 ### Phase 2: Saved places and /places (section 6)
 Before the chooser, which lists saved places and reuses the label prompt.
@@ -120,7 +120,7 @@ Storage and job:
 Bot:
 - [ ] /recurring: chooser, hour and minute without a day, day toggles, confirm
 - [ ] List of series, each with ⏭ Skip next, 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
-- [ ] /trip leaves out recurring trips
+- [ ] /trips leaves out recurring trips
 - [ ] Tests: the recurring cases in section 8, for bot, jobs and store
 - [ ] Docs: new use cases, data model, rechecks and alerts
 

@@ -6,8 +6,8 @@
 // The files: bot.go dispatches updates, stepbehaviour.go looks up what each
 // step of a flow shows and does, place.go resolves places (UC07,
 // UC08), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
-// time picker, trip.go sets a trip's alert (UC02) and shows or cancels the
-// trip (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
+// time picker, trip.go sets a trip's alert (UC02) and lists, shows or cancels
+// trips (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
 // trip's messages (UC03), mapview.go gives the route map its route, and
 // format.go writes the rest.
 package bot
@@ -37,7 +37,7 @@ type command struct {
 var commands = []command{
 	{"start", "Welcome", (*session).start},
 	{"plan", "Find the latest time to leave", (*session).startPlan},
-	{"trip", "See or cancel your scheduled trip", (*session).showTrip},
+	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
 	{"home", "Change your home", (*session).startHome},
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
 	{"cancel", "Stop what you are doing", (*session).cancel},
@@ -139,8 +139,6 @@ type session struct {
 	user User
 	conv Conversation
 	tap  tapped
-	// scheduled is the trip stepReplaceTrip asks to replace.
-	scheduled Trip
 }
 
 // tapped is the message whose button was tapped. A tap only edits: what the

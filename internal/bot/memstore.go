@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/samber/lo"
 )
 
 // MemStore is an in-memory Store, for tests; the bot runs on internal/store.
@@ -15,20 +17,20 @@ import (
 // keeps them, so anything that would not survive the database fails here
 // first.
 type MemStore struct {
-	// Now is when a conversation is saved, as updated_at records it; nil
-	// means time.Now.
+	// Now is the store's clock, as now() is the database's; nil means
+	// time.Now.
 	Now func() time.Time
 
 	mu     sync.Mutex
 	users  map[int64]User
 	convs  map[int64]savedConv
-	trips  map[int64]Trip // scheduled trips, by Telegram user ID
+	trips  map[int64][]Trip // trips not cancelled, by Telegram user ID
 	lastID int64
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64]Trip{}}
+	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64][]Trip{}}
 }
 
 type savedConv struct {
@@ -71,11 +73,7 @@ func (s *MemStore) SaveConversation(_ context.Context, telegramID int64, c Conve
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
-	s.convs[telegramID] = savedConv{raw: raw, savedAt: now()}
+	s.convs[telegramID] = savedConv{raw: raw, savedAt: s.now()}
 	return nil
 }
 
@@ -99,12 +97,19 @@ func (s *MemStore) DeleteIdleConversations(_ context.Context, cutoff time.Time) 
 	return n, nil
 }
 
-func (s *MemStore) CurrentTrip(_ context.Context, telegramID int64) (Trip, bool, error) {
+func (s *MemStore) UpcomingTrips(_ context.Context, telegramID int64, now time.Time) ([]Trip, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.trips[telegramID]
-	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
-	return t, ok, nil
+	trips := lo.FilterMap(s.trips[telegramID], func(t Trip, _ int) (Trip, bool) { return copyTrip(t), t.ArriveBy.After(now) })
+	slices.SortStableFunc(trips, func(a, b Trip) int { return a.Plan.LatestDeparture.Compare(b.Plan.LatestDeparture) })
+	return trips, nil
+}
+
+func (s *MemStore) Trip(_ context.Context, telegramID, tripID int64) (Trip, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := lo.Find(s.trips[telegramID], func(t Trip) bool { return t.ID == tripID })
+	return copyTrip(t), ok, nil
 }
 
 func (s *MemStore) ScheduleTrip(_ context.Context, telegramID int64, t Trip) (int64, error) {
@@ -113,21 +118,36 @@ func (s *MemStore) ScheduleTrip(_ context.Context, telegramID int64, t Trip) (in
 	if _, ok := s.users[telegramID]; !ok {
 		return 0, fmt.Errorf("no user with Telegram ID %d", telegramID)
 	}
+	now := s.now()
+	if lo.CountBy(s.trips[telegramID], func(t Trip) bool { return t.Plan.LatestDeparture.After(now) }) >= MaxScheduledTrips {
+		return 0, ErrTooManyTrips
+	}
 	s.lastID++
 	t.ID = s.lastID
-	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
-	s.trips[telegramID] = t
+	s.trips[telegramID] = append(s.trips[telegramID], copyTrip(t))
 	return t.ID, nil
 }
 
 func (s *MemStore) CancelTrip(_ context.Context, telegramID, tripID int64) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t, ok := s.trips[telegramID]; !ok || t.ID != tripID {
-		return false, nil
+	trips := s.trips[telegramID]
+	left := lo.Reject(trips, func(t Trip, _ int) bool { return t.ID == tripID })
+	s.trips[telegramID] = left
+	return len(left) < len(trips), nil
+}
+
+func (s *MemStore) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
 	}
-	delete(s.trips, telegramID)
-	return true, nil
+	return time.Now()
+}
+
+// copyTrip copies t's stations, so callers never share them with the store.
+func copyTrip(t Trip) Trip {
+	t.Plan.RailStations = slices.Clone(t.Plan.RailStations)
+	return t
 }
 
 // copyUser copies u's home, so callers never share it with the store.

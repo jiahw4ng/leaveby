@@ -259,14 +259,14 @@ func TestConstraints(t *testing.T) {
 	_, err = pool.Exec(ctx, insertTrip, "expired")
 	require.NoError(t, err, "past trips are kept")
 	_, err = pool.Exec(ctx, insertTrip, "scheduled")
-	assertViolation(t, "23505", err) // unique_violation: one trip at a time
+	require.NoError(t, err, "several scheduled trips")
 }
 
 func TestTrips(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 
-	_, ok, err := s.CurrentTrip(ctx, 5)
+	_, ok, err := s.Trip(ctx, 5, 1)
 	require.NoError(t, err)
 	assert.False(t, ok)
 	_, err = s.ScheduleTrip(ctx, 5, bot.Trip{From: bartley, To: oasis})
@@ -290,7 +290,7 @@ func TestTrips(t *testing.T) {
 	}
 	id, err := s.ScheduleTrip(ctx, 5, trip)
 	require.NoError(t, err)
-	got, ok, err := s.CurrentTrip(ctx, 5)
+	got, ok, err := s.Trip(ctx, 5, id)
 	require.NoError(t, err)
 	require.True(t, ok)
 	trip.ID = id
@@ -305,19 +305,52 @@ func TestTrips(t *testing.T) {
 	}
 	id2, err := s.ScheduleTrip(ctx, 5, other)
 	require.NoError(t, err)
-	got, _, err = s.CurrentTrip(ctx, 5)
-	require.NoError(t, err)
 	other.ID, other.Plan.RailStations = id2, []string{}
+	got, _, err = s.Trip(ctx, 5, id2)
+	require.NoError(t, err)
 	assert.Equal(t, other, got)
-	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM trips WHERE status = 'scheduled'`))
-	assert.Equal(t, "cancelled", status(t, pool, id), "replaced before it left")
+	trips, err := s.UpcomingTrips(ctx, 5, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, []bot.Trip{trip, other}, trips, "the first trip stays")
+}
 
-	// A replaced trip whose latest departure has passed expired instead.
-	_, err = pool.Exec(ctx, `UPDATE trips SET latest_departure = now() - interval '1 minute' WHERE id = $1`, id2)
+func TestScheduleTrip_Limit(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	trip, first := scheduleTrip(t, s, time.Now().Add(time.Hour))
+	for range bot.MaxScheduledTrips - 2 {
+		_, err := s.ScheduleTrip(ctx, 5, trip)
+		require.NoError(t, err)
+	}
+
+	// Two at once for the last place: one gets it.
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := s.ScheduleTrip(ctx, 5, trip)
+			errs <- err
+		}()
+	}
+	refused := 0
+	for range 2 {
+		if err := <-errs; err != nil {
+			require.ErrorIs(t, err, bot.ErrTooManyTrips)
+			refused++
+		}
+	}
+	assert.Equal(t, 1, refused)
+	assert.Equal(t, bot.MaxScheduledTrips, count(t, pool, `SELECT count(*) FROM trips`))
+	assert.Equal(t, bot.MaxScheduledTrips, count(t, pool, `SELECT count(*) FROM river_job`))
+
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(6, 60)))
+	_, err := s.ScheduleTrip(ctx, 6, trip)
+	require.NoError(t, err, "another user's trips do not count")
+
+	// One past its latest departure no longer counts, expired yet or not.
+	_, err = pool.Exec(ctx, `UPDATE trips SET latest_departure = now() - interval '1 minute' WHERE id = $1`, first)
 	require.NoError(t, err)
 	_, err = s.ScheduleTrip(ctx, 5, trip)
 	require.NoError(t, err)
-	assert.Equal(t, "expired", status(t, pool, id2))
 }
 
 func status(t *testing.T, pool *pgxpool.Pool, tripID int64) string {
@@ -343,4 +376,20 @@ func TestMigrationsDownAndUp(t *testing.T) {
 	require.NoError(t, err)
 	s.Close()
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = 'users'`))
+}
+
+// Going back to one trip at a time keeps each user's newest scheduled trip.
+func TestMigrationDown_SeveralTrips(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	_, first := scheduleTrip(t, s, time.Now().Add(time.Hour))
+	_, second := scheduleTrip(t, s, time.Now().Add(2*time.Hour))
+	require.NoError(t, store.MigrateDownTo(ctx, pool, 1))
+	t.Cleanup(func() {
+		s, err := store.Open(ctx, databaseURL(t), quiet)
+		require.NoError(t, err)
+		s.Close()
+	})
+	assert.Equal(t, "cancelled", status(t, pool, first))
+	assert.Equal(t, "scheduled", status(t, pool, second))
 }

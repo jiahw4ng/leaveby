@@ -142,7 +142,7 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[RecheckTripArgs]) erro
 		return err
 	}
 	if !ok || t.Status != StatusScheduled {
-		return nil // replaced, cancelled or already over
+		return nil // cancelled or already over
 	}
 	now := w.Clock.Now()
 	if !now.Before(t.Plan.LatestDeparture) {

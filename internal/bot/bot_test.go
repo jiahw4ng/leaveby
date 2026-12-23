@@ -120,7 +120,7 @@ func TestTaps_PlaceCandidatesEditInPlace(t *testing.T) {
 
 	h.text("tampines") // typing sends
 	require.Equal(t, sent+1, h.sender.count())
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 	require.Equal(t, sent+1, h.sender.count())
 	requireContains(t, h.last(), "TAMPINES MALL", "Home set to")
 	require.Equal(t, "TAMPINES MALL", h.user().Home.Name)

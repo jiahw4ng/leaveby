@@ -30,17 +30,18 @@ func (q *Queries) CancelTrip(ctx context.Context, arg CancelTripParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const closeScheduledTrip = `-- name: CloseScheduledTrip :exec
-UPDATE trips
-SET status = CASE WHEN latest_departure <= now() THEN 'expired' ELSE 'cancelled' END
-WHERE user_id = $1 AND status = 'scheduled'
+const countTripsToCome = `-- name: CountTripsToCome :one
+SELECT count(*) FROM trips
+WHERE user_id = $1 AND status = 'scheduled' AND latest_departure > now()
 `
 
-// CloseScheduledTrip ends the user's scheduled trip, if any, before a new
-// one is saved: expired if its latest departure has passed, else cancelled.
-func (q *Queries) CloseScheduledTrip(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, closeScheduledTrip, userID)
-	return err
+// CountTripsToCome counts the user's scheduled trips. One whose latest
+// departure has passed is over, though its job may not have expired it yet.
+func (q *Queries) CountTripsToCome(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countTripsToCome, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const expireTrip = `-- name: ExpireTrip :exec
@@ -54,8 +55,7 @@ func (q *Queries) ExpireTrip(ctx context.Context, id int64) error {
 	return err
 }
 
-const getCurrentTrip = `-- name: GetCurrentTrip :one
-
+const getTrip = `-- name: GetTrip :one
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
@@ -66,12 +66,16 @@ FROM trips t
 JOIN users u ON u.id = t.user_id
 JOIN places o ON o.id = t.origin_place_id
 JOIN places d ON d.id = t.dest_place_id
-WHERE u.telegram_user_id = $1 AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
-ORDER BY (t.status = 'scheduled') DESC, t.id DESC
-LIMIT 1
+WHERE u.telegram_user_id = $1 AND t.id = $2
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
 `
 
-type GetCurrentTripRow struct {
+type GetTripParams struct {
+	TelegramUserID int64
+	TripID         int64
+}
+
+type GetTripRow struct {
 	ID              int64
 	ArriveBy        time.Time
 	RouteKey        string
@@ -93,14 +97,11 @@ type GetCurrentTripRow struct {
 	ToPostalCode    *string
 }
 
-// Trips keep no itinerary (design: Storing trips). A user's current trip is
-// looked up by Telegram user ID, through users.
-// GetCurrentTrip is the user's scheduled trip, or else the last one whose
-// latest departure passed, which they may be on. A trip that ended with a
-// fallback message is left out: its route no longer arrives on time.
-func (q *Queries) GetCurrentTrip(ctx context.Context, telegramUserID int64) (GetCurrentTripRow, error) {
-	row := q.db.QueryRow(ctx, getCurrentTrip, telegramUserID)
-	var i GetCurrentTripRow
+// GetTrip is one trip of the user, under the same conditions but for the
+// arrival time, which may have passed.
+func (q *Queries) GetTrip(ctx context.Context, arg GetTripParams) (GetTripRow, error) {
+	row := q.db.QueryRow(ctx, getTrip, arg.TelegramUserID, arg.TripID)
+	var i GetTripRow
 	err := row.Scan(
 		&i.ID,
 		&i.ArriveBy,
@@ -292,6 +293,106 @@ func (q *Queries) InsertTripCheck(ctx context.Context, arg InsertTripCheckParams
 	return err
 }
 
+const listUpcomingTrips = `-- name: ListUpcomingTrips :many
+
+SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE u.telegram_user_id = $1 AND t.arrive_by > $2
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+ORDER BY t.latest_departure, t.id
+`
+
+type ListUpcomingTripsParams struct {
+	TelegramUserID int64
+	Now            time.Time
+}
+
+type ListUpcomingTripsRow struct {
+	ID              int64
+	ArriveBy        time.Time
+	RouteKey        string
+	LatestDeparture time.Time
+	SafeDeparture   *time.Time
+	FirstBoardAt    time.Time
+	BoardDeadline   *time.Time
+	RailStations    []string
+	AlertAt         time.Time
+	FromLabel       *string
+	FromLat         float64
+	FromLng         float64
+	FromAddress     *string
+	FromPostalCode  *string
+	ToLabel         *string
+	ToLat           float64
+	ToLng           float64
+	ToAddress       *string
+	ToPostalCode    *string
+}
+
+// Trips keep no itinerary (design: Storing trips). A user's trips are looked
+// up by Telegram user ID, through users.
+// ListUpcomingTrips is the user's trips that are scheduled or under way: past
+// their latest departure, but not yet at their arrival time. A trip that ended
+// with a fallback message is left out: its route no longer arrives on time.
+func (q *Queries) ListUpcomingTrips(ctx context.Context, arg ListUpcomingTripsParams) ([]ListUpcomingTripsRow, error) {
+	rows, err := q.db.Query(ctx, listUpcomingTrips, arg.TelegramUserID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUpcomingTripsRow
+	for rows.Next() {
+		var i ListUpcomingTripsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ArriveBy,
+			&i.RouteKey,
+			&i.LatestDeparture,
+			&i.SafeDeparture,
+			&i.FirstBoardAt,
+			&i.BoardDeadline,
+			&i.RailStations,
+			&i.AlertAt,
+			&i.FromLabel,
+			&i.FromLat,
+			&i.FromLng,
+			&i.FromAddress,
+			&i.FromPostalCode,
+			&i.ToLabel,
+			&i.ToLat,
+			&i.ToLng,
+			&i.ToAddress,
+			&i.ToPostalCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUser = `-- name: LockUser :exec
+SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// LockUser makes other transactions saving a trip for the user wait for this
+// one, so two at once cannot pass the limit CountTripsToCome checks.
+func (q *Queries) LockUser(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
 const markAlertSent = `-- name: MarkAlertSent :exec
 UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1
 `
@@ -335,7 +436,7 @@ func (q *Queries) MarkLeaveNowSent(ctx context.Context, arg MarkLeaveNowSentPara
 	return err
 }
 
-const moveAlert = `-- name: MoveAlert :one
+const moveAlerts = `-- name: MoveAlerts :many
 UPDATE trips
 SET alert_at = latest_departure - make_interval(mins => $1::integer)
 WHERE user_id = $2 AND status = 'scheduled'
@@ -343,25 +444,37 @@ WHERE user_id = $2 AND status = 'scheduled'
 RETURNING id, latest_departure, alert_at
 `
 
-type MoveAlertParams struct {
+type MoveAlertsParams struct {
 	LeadMinutes int32
 	UserID      int64
 }
 
-type MoveAlertRow struct {
+type MoveAlertsRow struct {
 	ID              int64
 	LatestDeparture time.Time
 	AlertAt         time.Time
 }
 
-// MoveAlert moves the alert of the user's scheduled trip to a new lead time,
-// and returns the trip. It returns none if there is no trip to come, or its
-// alert has been sent.
-func (q *Queries) MoveAlert(ctx context.Context, arg MoveAlertParams) (MoveAlertRow, error) {
-	row := q.db.QueryRow(ctx, moveAlert, arg.LeadMinutes, arg.UserID)
-	var i MoveAlertRow
-	err := row.Scan(&i.ID, &i.LatestDeparture, &i.AlertAt)
-	return i, err
+// MoveAlerts moves the unsent alerts of the user's trips to come to a new
+// lead time, and returns those trips.
+func (q *Queries) MoveAlerts(ctx context.Context, arg MoveAlertsParams) ([]MoveAlertsRow, error) {
+	rows, err := q.db.Query(ctx, moveAlerts, arg.LeadMinutes, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MoveAlertsRow
+	for rows.Next() {
+		var i MoveAlertsRow
+		if err := rows.Scan(&i.ID, &i.LatestDeparture, &i.AlertAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateTripPlan = `-- name: UpdateTripPlan :exec

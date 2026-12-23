@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -51,8 +52,7 @@ func TestScheduleTrip_InsertsItsJob(t *testing.T) {
 	assert.JSONEq(t, `{"trip_id": `+itoa(id)+`}`, args)
 	assert.WithinDuration(t, latest.Add(-30*time.Minute), scheduledAt, time.Second, "30 min before, the earlier of that and the alert time")
 
-	// Replacing the trip adds the new trip's job; the old one's finds its
-	// trip cancelled and ends.
+	// Another trip gets its own job.
 	_, id2 := scheduleTrip(t, s, latest.Add(time.Hour))
 	assert.Equal(t, 2, count(t, pool, `SELECT count(*) FROM river_job`))
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job WHERE args->>'trip_id' = $1`, itoa(id2)))
@@ -73,7 +73,7 @@ func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
 
 	u.LeadMin = 60
 	require.NoError(t, s.SaveUser(ctx, u))
-	got, _, err := s.CurrentTrip(ctx, 5)
+	got, _, err := s.Trip(ctx, 5, id)
 	require.NoError(t, err)
 	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt), "the stored alert time")
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job`), "the same job")
@@ -83,7 +83,7 @@ func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
 	require.NoError(t, s.MarkAlertSent(ctx, id, 1, time.Now()))
 	u.LeadMin = 30
 	require.NoError(t, s.SaveUser(ctx, u))
-	got, _, err = s.CurrentTrip(ctx, 5)
+	got, _, err = s.Trip(ctx, 5, id)
 	require.NoError(t, err)
 	assert.True(t, latest.Add(-time.Hour).Equal(got.AlertAt))
 }
@@ -153,7 +153,7 @@ func TestTripForRecheck(t *testing.T) {
 
 	require.NoError(t, s.ExpireTrip(ctx, id))
 	assert.Equal(t, "expired", status(t, pool, id))
-	_, ok, err = s.CurrentTrip(ctx, 5)
+	_, ok, err = s.Trip(ctx, 5, id)
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -173,7 +173,7 @@ func TestCancelTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "cancelled", status(t, pool, id))
-	_, ok, err = s.CurrentTrip(ctx, 5)
+	_, ok, err = s.Trip(ctx, 5, id)
 	require.NoError(t, err)
 	assert.False(t, ok)
 
@@ -182,31 +182,65 @@ func TestCancelTrip(t *testing.T) {
 	assert.False(t, ok, "already cancelled")
 }
 
-func TestCurrentTrip(t *testing.T) {
+func TestUpcomingTrips(t *testing.T) {
 	ctx := context.Background()
 	s, _ := open(t)
-	current := func() int64 { // 0 for none
+	now := time.Now()
+	upcoming := func(now time.Time) []int64 {
 		t.Helper()
-		got, _, err := s.CurrentTrip(ctx, 5)
+		trips, err := s.UpcomingTrips(ctx, 5, now)
 		require.NoError(t, err)
-		return got.ID
+		return lo.Map(trips, func(tr bot.Trip, _ int) int64 { return tr.ID })
 	}
-	_, first := scheduleTrip(t, s, time.Now().Add(time.Hour))
-	require.NoError(t, s.ExpireTrip(ctx, first))
-	assert.Equal(t, first, current(), "its latest departure passed: under way")
+	assert.Empty(t, upcoming(now))
+	// Each arrives 40 min after its latest departure.
+	_, later := scheduleTrip(t, s, now.Add(2*time.Hour))
+	_, sooner := scheduleTrip(t, s, now.Add(time.Hour))
+	assert.Equal(t, []int64{sooner, later}, upcoming(now), "the soonest first")
 
-	_, second := scheduleTrip(t, s, time.Now().Add(2*time.Hour))
-	assert.Equal(t, second, current(), "a scheduled trip comes first")
-	require.NoError(t, s.ExpireTrip(ctx, second))
-	assert.Equal(t, second, current(), "then the newest")
-
-	_, third := scheduleTrip(t, s, time.Now().Add(3*time.Hour))
-	_, err := s.CancelTrip(ctx, 5, third)
+	require.NoError(t, s.ExpireTrip(ctx, sooner))
+	assert.Equal(t, []int64{sooner, later}, upcoming(now.Add(90*time.Minute)), "under way")
+	assert.Equal(t, []int64{later}, upcoming(now.Add(101*time.Minute)), "arrived")
+	_, ok, err := s.Trip(ctx, 5, sooner)
 	require.NoError(t, err)
-	assert.Equal(t, second, current(), "not a cancelled one")
+	assert.True(t, ok)
 
-	require.NoError(t, s.MarkFallbackSent(ctx, second, time.Now()))
-	assert.Equal(t, first, current(), "nor one given up on")
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(6, 60)))
+	_, ok, err = s.Trip(ctx, 6, sooner)
+	require.NoError(t, err)
+	assert.False(t, ok, "another user's trip")
+
+	_, err = s.CancelTrip(ctx, 5, later)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{sooner}, upcoming(now), "not a cancelled one")
+	require.NoError(t, s.MarkFallbackSent(ctx, sooner, now))
+	assert.Empty(t, upcoming(now), "nor one given up on")
+	_, ok, err = s.Trip(ctx, 5, sooner)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+func TestSaveUser_LeadTimeMovesEveryUnsentAlert(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	latest := time.Now().In(clock.SGT).Add(2 * time.Hour).Truncate(time.Second)
+	_, sent := scheduleTrip(t, s, latest)
+	_, second := scheduleTrip(t, s, latest.Add(time.Hour))
+	_, third := scheduleTrip(t, s, latest.Add(2*time.Hour))
+	require.NoError(t, s.MarkAlertSent(ctx, sent, 1, time.Now()))
+
+	u := bot.NewUser(5, 50)
+	u.LeadMin = 60
+	require.NoError(t, s.SaveUser(ctx, u))
+	for id, want := range map[int64]time.Time{
+		sent: latest.Add(-15 * time.Minute), second: latest, third: latest.Add(time.Hour),
+	} {
+		got, _, err := s.Trip(ctx, 5, id)
+		require.NoError(t, err)
+		assert.True(t, want.Equal(got.AlertAt), "trip %d alerts at %s, want %s", id, got.AlertAt, want)
+	}
+	assert.Equal(t, 3, count(t, pool, `SELECT count(*) FROM river_job`), "the same jobs")
+	assert.Equal(t, 2, count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'available' AND scheduled_at <= now()`), "both due at once")
 }
 
 func TestExpireTrip_KeepsAnEndedTrip(t *testing.T) {

@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 15, 2026
 
-LeaveBy tells a commuter the latest time they can leave and still arrive on time by public transport, and alerts them before that time passes. It targets the moment someone checks too late and finds only Grab can get them there. The MVP is a Telegram bot that handles one scheduled trip at a time.
+LeaveBy tells a commuter the latest time they can leave and still arrive on time by public transport, and alerts them before that time passes. It targets the moment someone checks too late and finds only Grab can get them there. The MVP is a Telegram bot that handles up to 10 scheduled trips at a time.
 
 Stories are grouped by priority: must-have stories solve the core problem, should-have stories add route preferences, and the could-have story is the stand-out feature.
 

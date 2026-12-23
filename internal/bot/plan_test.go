@@ -124,7 +124,7 @@ func TestPlan_ChangeDestination(t *testing.T) {
 	requireContains(t, h.last(), "Where to instead of <b>OASIS LRT STATION (PE6)</b>?")
 	h.router.Reset()
 	h.text("tampines")
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 
 	// The same arrival time, searched again to the new destination.
 	requireContains(t, h.last(), "Routes to <b>TAMPINES MALL</b>, arriving by <b>13:00</b> today")
@@ -144,7 +144,7 @@ func TestPlan_ChangeStartAndBackToHome(t *testing.T) {
 	require.Empty(t, h.labels(), "already starting from home")
 	h.router.Reset()
 	h.text("tampines")
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 	requireContains(t, h.last(), "Routes to <b>OASIS LRT STATION (PE6)</b>, arriving by <b>13:00</b> today")
 	require.Equal(t, tampines[0].LatLng, h.router.Calls()[0].From)
 
@@ -190,7 +190,7 @@ func TestPlan_ChangedPlaceAfterArrivalPassed(t *testing.T) {
 	h.tap("🏁 Change destination")
 	h.clock.Set(at(t, "11:35"))
 	h.text("tampines")
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 	requireContains(t, h.last(), "That time has passed. Pick a later one.", "Which hour?")
 	h.tap("13")
 	h.tap("13:00")
@@ -204,7 +204,7 @@ func TestPlan_StartSomewhereElse(t *testing.T) {
 	h.tap("Start somewhere else")
 	requireContains(t, h.last(), "Where are you starting from?")
 	h.text("tampines")
-	h.tap("1. TAMPINES MALL")
+	h.tap("1")
 	requireContains(t, h.last(), "Starting from <b>TAMPINES MALL</b>\n\nWhere to?")
 	require.Empty(t, h.labels(), "no second start button")
 

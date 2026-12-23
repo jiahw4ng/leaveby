@@ -21,7 +21,7 @@ const (
 	textWelcome = "Hi! I'm LeaveBy. I tell you the latest time you can leave and still arrive on time by bus, MRT or LRT."
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
 		"/plan – find the latest time to leave\n" +
-		"/trip – see or cancel your scheduled trip\n" +
+		"/trips – see or cancel your scheduled trips\n" +
 		"/home – change your home\n" +
 		"/prefs – change your route and alert settings\n" +
 		"/cancel – stop what you're doing"
@@ -46,9 +46,8 @@ const (
 	textRideHailing   = "Consider a taxi or ride-hailing."
 
 	textDeparturePassed = "That departure has passed. Use /plan to plan again."
-	textReplacingTrip   = "OK, replacing your trip."
 	textNoAlert         = "OK, no alert set."
-	textNoTrip          = "You have no scheduled trip. Use /plan to plan one, then set an alert."
+	textNoTrip          = "You have no scheduled trips. Use /plan to plan one, then set an alert."
 	textTripOver        = "This trip is no longer scheduled."
 
 	textPrefsUnchanged = "OK, your preferences are unchanged."
@@ -58,8 +57,6 @@ const (
 	// shareLocation is the hint for sharing a location, the most accurate
 	// way to give a place.
 	shareLocation = "share your location (📎 › Location)"
-	// maxButtonName is the most characters of a place name a button shows.
-	maxButtonName = 40
 )
 
 func esc(s string) string { return html.EscapeString(s) }
@@ -79,7 +76,7 @@ func placeBlock(p core.Place) string {
 
 func welcomeBackText(home core.Place) string {
 	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/trip – see or cancel your trip\n/home – change your home\n/prefs – change your settings"
+		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/home – change your home\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -158,15 +155,6 @@ func candidatesText(purpose string, cands []core.Place, more bool) string {
 		b.WriteString(" not here? Send a fuller name, a street name or a postal code.")
 	}
 	return b.String()
-}
-
-// candidateLabel is a candidate's button: plain text, not HTML.
-func candidateLabel(i int, c core.Place) string {
-	name := c.Name
-	if r := []rune(name); len(r) > maxButtonName {
-		name = string(r[:maxButtonName-1]) + "…"
-	}
-	return fmt.Sprintf("%d. %s", i+1, name)
 }
 
 func homeSetText(p core.Place, planning bool) string {
@@ -462,13 +450,30 @@ func tripSummary(t Trip, now time.Time) string {
 		hhmm(t.Plan.LatestDeparture), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
 }
 
-// replaceTripText asks whether to replace the scheduled trip (UC02 1a).
-func replaceTripText(old Trip, now time.Time) string {
-	return "You already have a trip:\n" + tripSummary(old, now) + "\n\nReplace it with this one?"
+// tooManyTripsText refuses another trip (UC02 1a).
+func tooManyTripsText() string {
+	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, then use /plan again.", MaxScheduledTrips)
 }
 
-func keepTripText(old Trip) string {
-	return "OK, keeping your trip to <b>" + placeName(old.To) + "</b>."
+// tripsText lists the user's trips, numbered as their buttons are (UC09 2).
+func tripsText(trips []Trip, home *core.Place, now time.Time) string {
+	name := func(p core.Place) string {
+		if home != nil && p.LatLng == home.LatLng {
+			return "Home"
+		}
+		return placeName(p)
+	}
+	var b strings.Builder
+	b.WriteString("Your trips. Tap a number to see or cancel one.")
+	for i, t := range trips {
+		leave := "🚶 under way"
+		if t.Plan.LatestDeparture.After(now) {
+			leave = "leave by " + hhmm(t.Plan.LatestDeparture)
+		}
+		fmt.Fprintf(&b, "\n\n%s <b>%s</b> · %s\n<b>Start:</b> %s\n<b>Dest:</b> %s",
+			keycap(i+1), t.ArriveBy.In(clock.SGT).Format("Mon 2 Jan, 15:04"), leave, name(t.From), name(t.To))
+	}
+	return b.String()
 }
 
 // confirmAlertText shows the trip and its alert time, or that the alert
@@ -490,10 +495,10 @@ func alertSetText(t Trip, it core.Itinerary, fromHome bool, now time.Time) strin
 	} else {
 		out += "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 	}
-	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nUse /trip to see or cancel it."
+	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nUse /trips to see or cancel it."
 }
 
-// tripText shows the user's trip (UC09 2): its ends, when to leave, its route,
+// tripText shows one trip (UC09 2): its ends, when to leave, its route,
 // and the few facts to act on. route is its steps (tripLegsText), or only its
 // rides if those are not known. Once the latest departure has passed, what no
 // longer matters is left out (2d).
@@ -501,7 +506,7 @@ func tripText(t Trip, route string, now time.Time) string {
 	p := t.Plan
 	left := !p.LatestDeparture.After(now)
 	arrive := fmt.Sprintf("by <b>%s</b> %s", hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
-	out := fmt.Sprintf("Your current trip from <b>%s</b> to <b>%s</b>\n\n", placeName(t.From), placeName(t.To))
+	out := fmt.Sprintf("Your trip from <b>%s</b> to <b>%s</b>\n\n", placeName(t.From), placeName(t.To))
 	if left {
 		out += fmt.Sprintf("🕐 Reach %s. Latest departure was %s", arrive, hhmm(p.LatestDeparture))
 	} else {
