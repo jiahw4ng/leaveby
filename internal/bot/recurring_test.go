@@ -40,9 +40,9 @@ func TestRecurring_Add(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	work := h.save("Work", oasis)
-	h.command("recurring")
+	h.startRecurring()
 	require.Equal(t, noRecurring, h.last())
-	require.Equal(t, []string{newButton}, h.labels())
+	require.Equal(t, []string{newButton, "⬅ Back"}, h.labels())
 	sent := h.sender.count()
 
 	h.tap(newButton)
@@ -78,7 +78,7 @@ func TestRecurring_Add(t *testing.T) {
 	require.Equal(t, "🔁 Recurring trip saved. The first trip is on Mon 21 Dec.\n\n"+
 		"Your recurring trips. Tap a number to see or delete one.\n\n"+
 		"1️⃣ <b>Mon, Wed 09:00</b>\n<b>Start:</b> Home\n<b>Dest:</b> OASIS LRT STATION (PE6)", h.last())
-	require.Equal(t, []string{"1", newButton}, h.labels())
+	require.Equal(t, []string{"1", newButton, "⬅ Back"}, h.labels())
 	require.Equal(t, sent, h.sender.count(), "one message throughout")
 
 	all := h.series()
@@ -98,7 +98,7 @@ func TestRecurring_FirstTripIsPlannedAhead(t *testing.T) {
 		h := newHarness(t)
 		h.setHome()
 		h.save("Work", oasis)
-		h.command("recurring")
+		h.startRecurring()
 		for _, label := range []string{newButton, "🏠 Home", "📍 Work", tt.hour, tt.hour + ":00", "Select all", "Done"} {
 			h.tap(label)
 		}
@@ -109,28 +109,13 @@ func TestRecurring_FirstTripIsPlannedAhead(t *testing.T) {
 	}
 }
 
-func TestRecurring_WithoutHomeSetsItFirst(t *testing.T) {
-	h := newHarness(t)
-	h.command("recurring")
-	h.tap(newButton)
-	requireContains(t, h.last(), "First, I need your home", "Where is home?")
-	h.text("bartley mrt")
-	h.tap("Yes")
-	requireContains(t, h.last(), "Home set to", askStart)
-	h.tap("🏠 Home")
-	h.text("oasis lrt")
-	h.tap("Yes")
-	h.tap("No")
-	requireContains(t, h.last(), "Pick the hour.")
-}
-
 func TestRecurring_AtMostFive(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	for range bot.MaxRecurringTrips {
 		h.addSeries(oasis, core.EveryDay)
 	}
-	h.command("recurring")
+	h.startRecurring()
 	h.tap(newButton)
 	requireContains(t, h.last(), "You already have 5 recurring trips, the most I can keep. Delete one first.\n\nYour recurring trips.")
 }
@@ -141,7 +126,7 @@ func TestRecurring_OpenAndDelete(t *testing.T) {
 	id := h.addSeries(oasis, core.EveryDay)
 	other := h.addSeries(tampines[0], 0b1000000)
 
-	h.command("recurring")
+	h.startRecurring()
 	h.tap("1")
 	require.Equal(t, "🔁 <b>Every day 09:00</b>\n<b>Start:</b> Home\n<b>Dest:</b> OASIS LRT STATION (PE6)\n\n"+
 		"Next trip: tomorrow (Thu 17 Dec)\nI'll plan it at 06:45, tomorrow (Thu 17 Dec).", h.last())
@@ -158,10 +143,10 @@ func TestRecurring_OpenAndDelete(t *testing.T) {
 	h.tap("1")
 	requireContains(t, h.last(), "Next trip: today (Wed 16 Dec), leave by <b>12:17</b>\n🚌 158\n🔔 Alert at <b>12:02</b>")
 
-	h.command("trips")
-	require.Equal(t, "You have no other scheduled trips. Your recurring trips are in /recurring.", h.last())
+	h.listTrips()
+	require.Equal(t, "You have no ad-hoc trips scheduled. Go back to see your recurring trips.", h.last())
 
-	h.command("recurring")
+	h.startRecurring()
 	h.tap("1")
 	h.tap("🗑 Delete")
 	requireContains(t, h.last(), "Delete this recurring trip?", "This also cancels its trip on Wed 16 Dec, and that trip's alert.")
@@ -191,7 +176,7 @@ func TestRecurring_PlacesInUse(t *testing.T) {
 	h.command("places")
 	h.tap("📍 Work")
 	h.tap("🗑 Delete")
-	requireContains(t, h.last(), "<b>Work</b> is used by your recurring trip to <b>OASIS LRT STATION (PE6)</b> (Mon 09:00). Delete it with /recurring first.")
+	requireContains(t, h.last(), "<b>Work</b> is used by your recurring trip to <b>OASIS LRT STATION (PE6)</b> (Mon 09:00). Delete it in /start › Manage trips first.")
 	require.Len(t, h.savedPlaces(), 1)
 
 	h.tap("📍 Edit location")

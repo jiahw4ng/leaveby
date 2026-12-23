@@ -457,7 +457,7 @@ CREATE TABLE api_tokens (
 
 Notes:
 
-- **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before the menu or a new recurring trip.
+- **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before the menu.
 - **users.lead\_minutes:** `bot.User.LeadMin`, not part of `core.Prefs`, since routing does not use it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
 - **places.saved\_label:** set on a saved place, at most 10 per user (`bot.MaxSavedPlaces`). A trip from or to a saved place points at that row, so `DeletePlace` can refuse while a trip uses it. Deleting only clears the label, since past trips may refer to the row. Editing a location, home's included (`MovePlace`), updates the row, so what points at it follows. The bot first plans the trips still to leave again (`Planner.Replan`), and saves them in the same transaction, with their alerts due again and their jobs run at once. If one cannot be planned, nothing is saved. Trips under way or over get a copy of the old place.
 - **trips.alert\_at:** latest departure minus `users.lead_minutes`, recomputed whenever either changes.
@@ -470,13 +470,13 @@ Notes:
   - **`rail_stations`**: the LTA station codes the route boards, alights at or passes on MRT and LRT legs;
   - **the places**, through `origin_place_id` and `dest_place_id`. Their coordinates come from OneMap or the user's shared location, not Google, so the 30-day limit does not apply.
 
-  `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (a trip opened from `/trips`, the alert's leg summary), the bot asks Google again from the places and `arrive_by`, 1 request, and shows the run whose route key matches, the one leaving nearest the stored latest departure (`Planner.TripRun`). The trip first shows the stored times and the route key's lines and services, then edits the steps in; if no run matches or Google is down, the first message stands. After the latest departure `/trips` still shows the trip until `arrive_by`, so `TripRun` keeps runs that have left; Google still returns them (checked 19 Dec 2026). A full re-route replaces all of these values.
+  `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (a trip opened from the menu, the alert's leg summary), the bot asks Google again from the places and `arrive_by`, 1 request, and shows the run whose route key matches, the one leaving nearest the stored latest departure (`Planner.TripRun`). The trip first shows the stored times and the route key's lines and services, then edits the steps in; if no run matches or Google is down, the first message stands. After the latest departure the list of trips still shows the trip until `arrive_by`, so `TripRun` keeps runs that have left; Google still returns them (checked 19 Dec 2026). A full re-route replaces all of these values.
 - **conversations.data and route options:** the options shown for an ad-hoc trip are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
 - **api\_tokens:** one row per external API that issues expiring tokens; for now only OneMap, for reverse geocode. A restart reuses a stored token that is still valid instead of fetching a new one.
 
 ## Rechecks and alerts
 
-> **Built so far** (`internal/jobs`, `internal/lta`, `core.Rechecker`): everything in this section except the trip buttons (I'm on my way, Cancel trip, Missed it), which alerts do not carry yet. `/trips` offers Cancel trip, but not Missed it. Two choices made while building it: the alert gives times only, no "in 5 min", since it is edited in place and a relative time would go stale between edits; and a new route found when the alert is due is sent as the alert, rather than as a second message.
+> **Built so far** (`internal/jobs`, `internal/lta`, `core.Rechecker`): everything in this section except the trip buttons (I'm on my way, Cancel trip, Missed it), which alerts do not carry yet. The trip shown from the menu offers Cancel trip, but not Missed it. Two choices made while building it: the alert gives times only, no "in 5 min", since it is edited in place and a relative time would go stale between edits; and a new route found when the alert is due is sent as the alert, rather than as a second message.
 
 Each scheduled trip has exactly one pending river job, `RecheckTrip{TripID}`. Each run rechecks the trip, sends any messages that are due, and schedules the next run. This one job type covers rechecks, the alert, the leave-now message and the fallback.
 
@@ -548,9 +548,7 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 
 | Command | Use case |
 | --- | --- |
-| `/start` | UC12 Use Menu, and from there UC01 Find Latest Departure and UC02 Set Up Trip Alert. Registers a new user, and runs UC08 first if they have no home. There is no `/plan`: it could only mean an ad-hoc trip, when the user may want a recurring one |
-| `/trips` | UC09 View Scheduled Trips: a list, then one trip with Cancel trip and Missed it buttons |
-| `/recurring` | UC11 Manage Recurring Trips |
+| `/start` | UC12 Use Menu, and from there UC01 Find Latest Departure, UC02 Set Up Trip Alert, UC09 View Scheduled Trips (a list, then one trip with Cancel trip and Missed it buttons) and UC11 Manage Recurring Trips. Registers a new user, and runs UC08 first if they have no home. There are no `/plan`, `/trips` or `/recurring` commands: the menu asks whether the user means ad-hoc or recurring trips |
 | `/places` | UC10 Manage Places, and from there UC08 Change Home. |
 | `/prefs` | UC05 Set Route Preferences |
 | `/cancel` | Leave the current conversation flow |
@@ -599,9 +597,8 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |
 | I'm on my way | `trip:<id>:going` | `trips` |
 | Cancel trip | `trip:<id>:cancel` | `trips` |
-| A trip in the `/trips` list | `trip:<id>:show` | `trips` |
-| Back to the `/trips` list | `trip:list` | `trips` |
-| The same, in a list opened from the menu | `trip:<id>:mshow`, `trip:mlist` | `trips` |
+| A trip in the list of trips | `trip:<id>:show` | `trips` |
+| Back to the list of trips | `trip:list` | `trips` |
 | Back from that list to the menu | `trip:menu` | none |
 | Menu (UC12) | `menu:<button>` | the menu to go back to, in `conversations.data` |
 | Missed it | `trip:<id>:missed` | `trips` |
@@ -612,7 +609,7 @@ Telegram cuts long button text in the middle, so lists (place candidates, route 
 
 A button tap never sends a new message: whatever the bot says in answer is edited into the tapped message, and what one tap says in several steps (the answer, a notice such as "Home set", the next prompt) is joined into it. Only typed text, a shared location or a command sends a new message, so the chat grows by one message per thing the user types.
 
-Trip buttons, including the `/trips` list, work whatever the conversation is doing, and leave it as it is. Cancel trip works for as long as its trip is scheduled. Of the rest, only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
+Trip buttons, including the list of trips, work whatever the conversation is doing, and leave it as it is. Cancel trip works for as long as its trip is scheduled. Of the rest, only the buttons of the conversation's current prompt message are live: the conversation stores that message's ID, and a tap on any other message's buttons is refused with "This button has expired" and its buttons removed. The arrival time picker is one message, edited in place from day to hour to minute. So are the route options: tapping one edits the message into that route, and Back edits it into the options again. The route shows its UC04 fallback as its own section, below the legs. Each option's safe departure and fallback are kept in `conversations.data` once found, so picking it again costs no request.
 
 ### Messages
 
@@ -809,7 +806,7 @@ Secrets live in `.env`, which is git-ignored. Logs are structured JSON via `log/
 - **DataMall rate limits:** not documented; keep it simple, no batching across users.
 - **Train Service Alerts format:** the JSON API, not GTFS Realtime.
 - **Circle Line:** CC1 (Dhoby Ghaut) to CC34 (Bayfront), mapped to CCL; the loop closed in 2026.
-- **`/trips`:** has its own use case, UC09 View Scheduled Trips.
+- **Viewing trips:** has its own use case, UC09 View Scheduled Trips.
 - **Telegram library:** go-telegram/bot.
 - **Fare combination:** one lookup on whole-journey distance (see Fares).
 - **Public holidays:** a hard-coded list, updated yearly.

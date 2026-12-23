@@ -93,15 +93,14 @@ func TestMenu_Preferences(t *testing.T) {
 	require.Contains(t, h.labels(), "💾 Save")
 }
 
-// Flows opened by a command have no menu to go back to, even after one.
-func TestMenu_CommandsHaveNoBack(t *testing.T) {
+// A flow opened by a command has no menu to go back to, even after one.
+func TestMenu_CommandHasNoBack(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	for _, command := range []string{"places", "recurring", "trips"} {
-		h.openMenu("🗓 Manage trips", "Manage recurring trips")
-		h.command(command)
-		require.NotContains(t, h.labels(), "⬅ Back", command)
-	}
+	h.openMenu("📍 Manage places")
+	require.Contains(t, h.labels(), "⬅ Back")
+	h.command("places")
+	require.NotContains(t, h.labels(), "⬅ Back")
 }
 
 // Back still leads to the menu after going deeper into the flow.

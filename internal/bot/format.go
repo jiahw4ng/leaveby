@@ -28,7 +28,6 @@ const (
 	textMenuPlan  = "Plan a new trip.\n\nAn <b>ad-hoc</b> trip is for today or tomorrow. A <b>recurring</b> trip repeats every week, on the days you choose."
 	textMenuTrips = "Which trips would you like to manage?"
 
-	textNeedHome    = "First, I need your home, so you can pick it as a start or destination."
 	textEnterPlace  = "Enter a place name, postal code or address, or share a location."
 	textSendPlace   = "Send a place name, postal code or address, or share a location."
 	textSearchDown  = "Place search isn't working right now. Try again in a moment, or share a location."
@@ -46,7 +45,7 @@ const (
 
 	textDeparturePassed = "That departure has passed. Use /start to plan again."
 	textNoAlert         = "OK, no alert set."
-	textNoTrip          = "You have no scheduled trips. Use /start to plan one, then set an alert."
+	textNoTrip          = "You have no scheduled trips. Plan one from the menu (/start), then set an alert."
 	textSamePlace       = "That trip starts and ends at the same place. Use /start to plan another."
 	textTripOver        = "This trip is no longer scheduled."
 
@@ -239,12 +238,12 @@ func placeNotMovedText(label string, t Trip, now time.Time) string {
 	return fmt.Sprintf("I didn't change <b>%s</b>: with that location, your trip to <b>%s</b> by %s %s would no longer work. "+
 		"%s first, or pick another location.",
 		esc(label), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now),
-		lo.Ternary(t.SeriesID == 0, "Cancel it with /trips", "Delete its recurring trip with /recurring"))
+		lo.Ternary(t.SeriesID == 0, "Cancel it", "Delete its recurring trip")+" in /start › Manage trips")
 }
 
 func recurringBlocksMoveText(label string, r RecurringTrip) string {
 	return fmt.Sprintf("I didn't change <b>%s</b>: your recurring trip to <b>%s</b> (%s) would start and end at the same place. "+
-		"Delete it with /recurring first, or pick another location.", esc(label), placeName(r.To), weeklyText(r.Weekly))
+		"Delete it in /start › Manage trips first, or pick another location.", esc(label), placeName(r.To), weeklyText(r.Weekly))
 }
 
 func cannotReplanText(label string) string {
@@ -290,11 +289,11 @@ func placeInUseText(label string, use PlaceUse, now time.Time) string {
 	var fix string
 	switch {
 	case len(trips) == 0:
-		fix = "Delete " + them + " with /recurring first."
+		fix = "Delete " + them + " in /start › Manage trips first."
 	case len(use.Series) == 0:
-		fix = "Cancel " + them + " with /trips first, or wait until the arrival time."
+		fix = "Cancel " + them + " in /start › Manage trips first, or wait until the arrival time."
 	default:
-		fix = "Delete them with /recurring and /trips first."
+		fix = "Delete or cancel them in /start › Manage trips first."
 	}
 	return fmt.Sprintf("<b>%s</b> is used by %s. %s", esc(label), out, fix)
 }
@@ -579,7 +578,7 @@ func tripSummary(t Trip, now time.Time) string {
 
 // tooManyTripsText refuses another trip (UC02 1a).
 func tooManyTripsText() string {
-	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, or delete a recurring trip with /recurring, then plan this one again with /start.", MaxScheduledTrips)
+	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one, or delete a recurring trip, in /start › Manage trips, then plan this one again.", MaxScheduledTrips)
 }
 
 // tripsText lists the user's trips, numbered as their buttons are (UC09 2).
@@ -617,7 +616,7 @@ func alertSetText(t Trip, it core.Itinerary, fromHome bool, now time.Time) strin
 	} else {
 		out += "I'll message you at <b>" + hhmm(t.AlertAt) + "</b>."
 	}
-	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nUse /trips to see or cancel it."
+	return out + "\n\n" + legsText(it, t.From, t.To, fromHome) + "\n\nSee or cancel it in /start › Manage trips."
 }
 
 // tripText shows one trip (UC09 2): its ends, when to leave, its route,

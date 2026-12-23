@@ -23,8 +23,8 @@ const (
 	menuPrefs         = "prefs"         // /prefs
 	menuNewTrip       = "new"           // an ad-hoc trip
 	menuNewRecurring  = "new_recurring" // a new recurring trip
-	menuTripList      = "list"          // /trips
-	menuRecurringList = "recurring"     // /recurring
+	menuTripList      = "list"          // the ad-hoc trips
+	menuRecurringList = "recurring"     // the recurring trips
 )
 
 // menuGlance is what the main menu says of the user's trips, found before it
@@ -140,9 +140,9 @@ func (s *session) menuButton(ctx context.Context, key, value string) (bool, erro
 		return true, s.addRecurring(ctx)
 	case menuTripList:
 		s.end()
-		return true, s.listTrips(ctx, true)
+		return true, s.listTrips(ctx)
 	case menuRecurringList:
-		return true, s.startRecurring(ctx)
+		return true, s.showRecurring(ctx, "")
 	default:
 		return false, nil
 	}

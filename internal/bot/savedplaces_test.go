@@ -408,7 +408,7 @@ func TestPlaces_DeleteInUse(t *testing.T) {
 	h.tap("📍 Work")
 	h.tap("🗑 Delete")
 	requireContains(t, h.last(), "<b>Work</b> is used by your trip to <b>OASIS LRT STATION (PE6)</b> by 13:00 today (Wed 16 Dec) and 1 other trip. "+
-		"Cancel them with /trips first, or wait until the arrival time.\n\n📍 <b>Work</b>")
+		"Cancel them in /start › Manage trips first, or wait until the arrival time.\n\n📍 <b>Work</b>")
 	require.Len(t, h.savedPlaces(), 1)
 
 	_, err = h.store.CancelTrip(ctx, userID, first)

@@ -10,7 +10,7 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
-// /recurring (UC11) lists the trips that repeat every week, to look at,
+// Manage recurring trips, in the menu (UC11), lists the trips that repeat every week, to look at,
 // delete or add to. A new one asks for the start and destination as an
 // ad-hoc trip does (chooser.go), then the hour and minute (timepicker.go), then the days.
 // Its route is not picked: the PlanRecurring job plans each day's trip a few
@@ -78,9 +78,6 @@ func recurringConfirmBehaviour() stepBehaviour {
 		onButton: (*session).recurringConfirmButton,
 	}
 }
-
-// startRecurring is /recurring.
-func (s *session) startRecurring(ctx context.Context) error { return s.showRecurring(ctx, "") }
 
 // showRecurring starts the flow over, at the recurring trips as they are now.
 func (s *session) showRecurring(ctx context.Context, note string) error {
@@ -169,7 +166,7 @@ func (s *session) recurringDeleteButton(ctx context.Context, key, _ string) (boo
 }
 
 // addRecurring starts a new recurring trip, unless the user has as many as
-// allowed. A user without a home sets one first.
+// allowed.
 func (s *session) addRecurring(ctx context.Context) error {
 	all, err := s.b.Store.RecurringTrips(ctx, s.user.TelegramID)
 	if err != nil {

@@ -17,10 +17,10 @@ func TestCommand_UnknownShowsHelp(t *testing.T) {
 	}
 }
 
-// Planning starts from the menu, which asks which kind of trip, and home is
-// changed from /places.
-func TestCommand_PlanAndHomeAreGone(t *testing.T) {
-	for _, name := range []string{"plan", "home"} {
+// Planning starts from the menu, which asks which kind of trip and
+// also lists the trips there are. Home is changed from /places.
+func TestCommand_RemovedShowsHelp(t *testing.T) {
+	for _, name := range []string{"plan", "trips", "recurring", "home"} {
 		h := newHarness(t)
 		h.setHome()
 		h.command(name)
@@ -67,7 +67,7 @@ func TestButton_StaleTapIsRefused(t *testing.T) {
 	confirm := h.sender.count()
 	yes, _ := h.sender.button(confirm, "Yes")
 
-	h.command("recurring") // a new command replaces the flow
+	h.command("places") // a new command replaces the flow
 	h.tapOn(confirm, yes.Data)
 	require.Equal(t, "This button has expired.", h.notice)
 	require.Nil(t, h.user().Home)

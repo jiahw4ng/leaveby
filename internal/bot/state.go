@@ -31,7 +31,7 @@ const (
 	flowHome      = "set_home"  // /start, for a user without a home (UC08)
 	flowPlaces    = "places"    // /places (UC10, UC08)
 	flowPlan      = "plan_trip" // an ad-hoc trip (UC01, UC04, UC02)
-	flowRecurring = "recurring" // /recurring (UC11), with UC08 first if there is no home
+	flowRecurring = "recurring" // recurring trips (UC11)
 	flowPrefs     = "prefs"     // /prefs (UC05)
 )
 
@@ -168,12 +168,9 @@ const (
 	cbPref            = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
 	// trip:<trip ID>:<action>, or trip:<list or menu>. These belong to the user's
 	// trips, not the current flow, so they work at any time (UC09).
-	cbTrip     = "trip"
-	cbTripList = "list" // trip:list, the list of trips
-	cbTripShow = "show"
-	// The same for a list opened from the menu, whose Back returns there.
-	cbTripMenuList = "mlist"
-	cbTripMenuShow = "mshow"
-	cbTripMenu     = "menu"   // trip:menu, back to the menu
-	cbTripCancel   = "cancel" // while the trip is scheduled
+	cbTrip       = "trip"
+	cbTripList   = "list" // trip:list, the list of trips
+	cbTripShow   = "show"
+	cbTripMenu   = "menu"   // trip:menu, back to the menu
+	cbTripCancel = "cancel" // while the trip is scheduled
 )

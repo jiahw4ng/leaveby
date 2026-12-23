@@ -24,7 +24,7 @@ func alertTrip() Trip {
 
 func TestAlertMessage(t *testing.T) {
 	assert.Equal(t, "⏰ <b>Leave by 12:17</b>\n"+
-		"to reach <b>Oasis &lt;PE6&gt;</b> by 13:00 today (Thu 17 Dec)\n"+
+		"to reach <b>Oasis &lt;PE6&gt;</b> from <b>Bartley</b> by 13:00 today (Thu 17 Dec)\n"+
 		"🚌 158 › 🟣 NE › ⚪ PG\n"+
 		"🚌 Catch bus 158 at <b>12:20</b> · 📡 live\n"+
 		"To be safe, leave <b>12:07</b>",
@@ -49,7 +49,7 @@ func TestAlertMessage(t *testing.T) {
 func TestEarlierMessage(t *testing.T) {
 	tr := alertTrip()
 	tr.Plan.LatestDeparture = alertAt(12, 11)
-	assert.Equal(t, "⚠️ <b>Leave earlier: by 12:11</b>, not 12:17\nto reach <b>Oasis &lt;PE6&gt;</b> by 13:00. The first bus is coming sooner than planned.",
+	assert.Equal(t, "⚠️ <b>Leave earlier: by 12:11</b>, not 12:17\nto reach <b>Oasis &lt;PE6&gt;</b> from <b>Bartley</b> by 13:00. The first bus is coming sooner than planned.",
 		EarlierMessage(tr, alertAt(12, 17)).Text)
 }
 
@@ -64,7 +64,7 @@ func TestRerouteMessage(t *testing.T) {
 	}}
 	disrupted := core.RecheckResult{Reason: core.Disrupted, Disruption: core.TrainDisruption{Line: "NEL"}, Itinerary: it}
 	assert.Equal(t, "🔀 <b>New route</b>: a disruption on the North East Line.\n"+
-		"⏰ <b>Leave by 12:10</b> to reach <b>Oasis &lt;PE6&gt;</b> by 13:00 today (Thu 17 Dec)\n\n"+
+		"⏰ <b>Leave by 12:10</b> to reach <b>Oasis &lt;PE6&gt;</b> from <b>Bartley</b> by 13:00 today (Thu 17 Dec)\n\n"+
 		"🏠 <b>Bartley</b>\n"+
 		"┃ 🚌 12:15  <b>Bus 146</b> · 20 stops\n"+
 		"┃       Opp Bartley Stn → Punggol Int\n"+
@@ -81,7 +81,7 @@ func TestFallbackMessage(t *testing.T) {
 		Outcome: core.NoOnTime, Reason: core.Disrupted, Disruption: core.TrainDisruption{Line: "NEL"},
 		Fallback: core.FallbackResult{Found: true, Itinerary: next, Late: 5 * time.Minute},
 	}
-	assert.Equal(t, "❗ <b>No public transport gets you to Oasis &lt;PE6&gt; by 13:00 now</b>: a disruption on the North East Line.\n\n"+
+	assert.Equal(t, "❗ <b>No public transport gets you to Oasis &lt;PE6&gt; from Bartley by 13:00 now</b>: a disruption on the North East Line.\n\n"+
 		"Next: leave <b>12:27</b> → arrive 13:05, <b>5 min late</b>\n🚌 146\n\nConsider a taxi or ride-hailing.",
 		FallbackMessage(alertTrip(), res).Text)
 
@@ -92,6 +92,6 @@ func TestFallbackMessage(t *testing.T) {
 }
 
 func TestLeaveNowMessage(t *testing.T) {
-	assert.Equal(t, "🚶 <b>Leave now</b> to reach <b>Oasis &lt;PE6&gt;</b> by 13:00.\n🚌 Catch bus 158 at <b>12:20</b>",
+	assert.Equal(t, "🚶 <b>Leave now</b> to reach <b>Oasis &lt;PE6&gt;</b> from <b>Bartley</b> by 13:00.\n🚌 Catch bus 158 at <b>12:20</b>",
 		LeaveNowMessage(alertTrip()).Text)
 }

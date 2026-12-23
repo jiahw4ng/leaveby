@@ -37,10 +37,16 @@ func (h *harness) trip() (bot.Trip, bool) {
 	return trips[0], true
 }
 
+// listTrips opens the ad-hoc trips from the menu.
+func (h *harness) listTrips() {
+	h.t.Helper()
+	h.openMenu("🗓 Manage trips", "Manage ad-hoc trips")
+}
+
 // openTrip opens the soonest trip from the list.
 func (h *harness) openTrip() {
 	h.t.Helper()
-	h.command("trips")
+	h.listTrips()
 	h.tap("1")
 }
 
@@ -64,7 +70,7 @@ func TestAlert_SavesTheTrip(t *testing.T) {
 		"┃ 🟣 12:33  <b>North East Line</b>\n┃       NE12 → NE17",
 		"🏁 12:55  <b>OASIS LRT STATION (PE6)</b>",
 	)
-	requireContains(t, h.last(), "Use /trips to see or cancel it.")
+	requireContains(t, h.last(), "See or cancel it in /start › Manage trips.")
 	require.Empty(t, h.labels())
 	require.False(t, h.inFlow())
 
@@ -139,7 +145,7 @@ func TestAlert_TooManyTrips(t *testing.T) {
 	_, err := h.store.ScheduleTrip(ctx, userID, tr)
 	require.NoError(t, err)
 	h.tap("Yes")
-	requireContains(t, h.last(), "You already have 10 scheduled trips", "/trips")
+	requireContains(t, h.last(), "You already have 10 scheduled trips", "/start › Manage trips")
 	require.False(t, h.inFlow())
 	require.Len(t, h.trips(), bot.MaxScheduledTrips)
 
@@ -202,9 +208,10 @@ func (h *harness) scheduleTrip() bot.Trip {
 
 func TestTrip_None(t *testing.T) {
 	h := newHarness(t)
-	h.command("trips")
+	h.setHome()
+	h.listTrips()
 	requireContains(t, h.last(), "You have no scheduled trips.", "/start")
-	require.Empty(t, h.labels())
+	require.Equal(t, []string{"⬅ Back"}, h.labels())
 }
 
 func TestTrip_Lists(t *testing.T) {
@@ -217,7 +224,7 @@ func TestTrip_Lists(t *testing.T) {
 	_, err := h.store.ScheduleTrip(context.Background(), userID, later)
 	require.NoError(t, err)
 
-	h.command("trips")
+	h.listTrips()
 	const (
 		oasisTrip = "<b>Start:</b> Home\n<b>Dest:</b> OASIS LRT STATION (PE6)"
 		homeTrip  = "<b>Start:</b> OASIS LRT STATION (PE6)\n<b>Dest:</b> Home"
@@ -225,19 +232,19 @@ func TestTrip_Lists(t *testing.T) {
 	require.Equal(t, "Your trips. Tap a number to see or cancel one.\n\n"+
 		"1️⃣ <b>Wed 16 Dec, 13:00</b> · leave by 12:17\n"+oasisTrip+"\n\n"+
 		"2️⃣ <b>Thu 17 Dec, 13:00</b> · leave by 12:17\n"+homeTrip, h.last())
-	require.Equal(t, []string{"1", "2"}, h.labels())
+	require.Equal(t, []string{"1", "2", "⬅ Back"}, h.labels())
 	require.False(t, h.inFlow())
 	h.tap("2")
 	requireContains(t, h.last(), "Your trip from <b>OASIS LRT STATION (PE6)</b>")
 
 	// One under way is marked, and stays until its arrival time.
 	h.clock.Set(at(t, "12:17"))
-	h.command("trips")
+	h.listTrips()
 	requireContains(t, h.last(), "1️⃣ <b>Wed 16 Dec, 13:00</b> · 🚶 under way\n"+oasisTrip)
 	h.clock.Set(at(t, "13:00"))
-	h.command("trips")
+	h.listTrips()
 	requireContains(t, h.last(), "1️⃣ <b>Thu 17 Dec, 13:00</b> · leave by 12:17\n"+homeTrip)
-	require.Equal(t, []string{"1"}, h.labels())
+	require.Equal(t, []string{"1", "⬅ Back"}, h.labels())
 }
 
 // The most trips there can be to come fill two rows of buttons.
@@ -249,10 +256,10 @@ func TestTrip_ListsTen(t *testing.T) {
 		_, err := h.store.ScheduleTrip(context.Background(), userID, tr)
 		require.NoError(t, err)
 	}
-	h.command("trips")
+	h.listTrips()
 	requireContains(t, h.last(), "\n\n10. <b>Wed 16 Dec, 13:00</b>")
 	rows := h.sender.get(h.sender.count()).buttons
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3, "and Back")
 	require.Len(t, rows[1], 5)
 	require.Equal(t, "10", rows[1][4].Text)
 }
@@ -283,7 +290,7 @@ func TestTrip_Shows(t *testing.T) {
 	h.tap("⬅ Back")
 	require.Equal(t, before+1, h.sender.count())
 	requireContains(t, h.last(), "Your trips.")
-	require.Equal(t, []string{"1"}, h.labels())
+	require.Equal(t, []string{"1", "⬅ Back"}, h.labels())
 
 	h.clock.Set(at(t, "12:10"))
 	h.openTrip()
@@ -326,7 +333,7 @@ func TestTrip_UnderWay(t *testing.T) {
 	}
 
 	h.clock.Set(at(t, "13:00"))
-	h.command("trips")
+	h.listTrips()
 	requireContains(t, h.last(), "You have no scheduled trips.")
 }
 
@@ -371,7 +378,7 @@ func TestTrip_DuringAnotherFlow(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	tr := h.scheduleTrip()
-	h.command("trips")
+	h.listTrips()
 	list := h.sender.count()
 
 	h.command("prefs")
@@ -397,14 +404,14 @@ func TestTrip_ShowTooLate(t *testing.T) {
 	other.ArriveBy = at(t, "14:00")
 	_, err := h.store.ScheduleTrip(context.Background(), userID, other)
 	require.NoError(t, err)
-	h.command("trips")
+	h.listTrips()
 
 	_, err = h.store.CancelTrip(context.Background(), userID, tr.ID)
 	require.NoError(t, err)
 	h.tap("1")
 	require.Equal(t, "This trip is no longer scheduled.", h.notice)
 	requireContains(t, h.last(), "1️⃣ <b>Wed 16 Dec, 14:00</b>")
-	require.Equal(t, []string{"1"}, h.labels())
+	require.Equal(t, []string{"1", "⬅ Back"}, h.labels())
 
 	h.clock.Set(at(t, "14:00"))
 	h.tap("1")

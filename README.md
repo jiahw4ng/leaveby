@@ -17,9 +17,7 @@ You can have up to 10 scheduled trips and 5 recurring ones at a time.
 
 | Command | Use |
 | --- | --- |
-| `/start` | Open the menu: plan a trip, or go to anything below |
-| `/trips` | See your trips until their arrival times, or cancel one before you leave |
-| `/recurring` | Set trips that repeat every week, planned and alerted on the days you choose |
+| `/start` | Open the menu: plan a trip, once or every week, see or cancel your trips, and everything below |
 | `/places` | Change your home, and save other places to start from or go to |
 | `/prefs` | Change transport modes, maximum walk, buffer, alert time and fare type |
 | `/cancel` | Stop what you are doing |

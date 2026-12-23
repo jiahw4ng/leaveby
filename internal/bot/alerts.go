@@ -27,8 +27,8 @@ type AlertInfo struct {
 // the first bus or train and whether its time is live.
 func AlertMessage(t Trip, info AlertInfo, now time.Time) Message {
 	p := t.Plan
-	out := fmt.Sprintf("⏰ <b>Leave by %s</b>\nto reach <b>%s</b> by %s %s\n%s",
-		hhmm(p.LatestDeparture), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), keyRides(p.RouteKey))
+	out := fmt.Sprintf("⏰ <b>Leave by %s</b>\nto reach %s by %s %s\n%s",
+		hhmm(p.LatestDeparture), destFromStart(t), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), keyRides(p.RouteKey))
 	if line := firstRideText(p); line != "" {
 		out += "\n" + line + lo.Ternary(info.Live, " · 📡 live", " · 🗓 timetable")
 	}
@@ -41,23 +41,23 @@ func AlertMessage(t Trip, info AlertInfo, now time.Time) Message {
 // EarlierMessage tells the user, with sound, that they must leave earlier
 // than the alert said (UC03 *b2).
 func EarlierMessage(t Trip, was time.Time) Message {
-	return Message{Text: fmt.Sprintf("⚠️ <b>Leave earlier: by %s</b>, not %s\nto reach <b>%s</b> by %s. The first bus is coming sooner than planned.",
-		hhmm(t.Plan.LatestDeparture), hhmm(was), placeName(t.To), hhmm(t.ArriveBy))}
+	return Message{Text: fmt.Sprintf("⚠️ <b>Leave earlier: by %s</b>, not %s\nto reach %s by %s. The first bus is coming sooner than planned.",
+		hhmm(t.Plan.LatestDeparture), hhmm(was), destFromStart(t), hhmm(t.ArriveBy))}
 }
 
 // RerouteMessage gives the new route after the planned one broke (UC03
 // *c2), leg by leg: it is a fresh search, so its run can be shown.
 func RerouteMessage(t Trip, r core.RecheckResult, fromHome bool, now time.Time) Message {
-	return Message{Text: fmt.Sprintf("🔀 <b>New route</b>: %s\n⏰ <b>Leave by %s</b> to reach <b>%s</b> by %s %s\n\n%s",
-		breakText(r), hhmm(t.Plan.LatestDeparture), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now),
+	return Message{Text: fmt.Sprintf("🔀 <b>New route</b>: %s\n⏰ <b>Leave by %s</b> to reach %s by %s %s\n\n%s",
+		breakText(r), hhmm(t.Plan.LatestDeparture), destFromStart(t), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now),
 		legsText(r.Itinerary, t.From, t.To, fromHome))}
 }
 
 // FallbackMessage says nothing arrives on time any more, with the next
 // option and ride-hailing (UC03 *d1, UC04). It is the trip's last message.
 func FallbackMessage(t Trip, r core.RecheckResult) Message {
-	out := fmt.Sprintf("❗ <b>No public transport gets you to %s by %s now</b>: %s\n\n",
-		placeName(t.To), hhmm(t.ArriveBy), breakText(r))
+	out := fmt.Sprintf("❗ <b>No public transport gets you to %s from %s by %s now</b>: %s\n\n",
+		placeName(t.To), placeName(t.From), hhmm(t.ArriveBy), breakText(r))
 	fb := r.Fallback
 	switch {
 	case r.FallbackFailed:
@@ -74,11 +74,17 @@ func FallbackMessage(t Trip, r core.RecheckResult) Message {
 
 // LeaveNowMessage goes 2 minutes before the latest departure (UC03 4).
 func LeaveNowMessage(t Trip) Message {
-	out := fmt.Sprintf("🚶 <b>Leave now</b> to reach <b>%s</b> by %s.", placeName(t.To), hhmm(t.ArriveBy))
+	out := fmt.Sprintf("🚶 <b>Leave now</b> to reach %s by %s.", destFromStart(t), hhmm(t.ArriveBy))
 	if line := firstRideText(t.Plan); line != "" {
 		out += "\n" + line
 	}
 	return Message{Text: out}
+}
+
+// destFromStart names both ends of a trip, "<dest> from <start>". An alert
+// comes long after the trip was planned, and may be one of several.
+func destFromStart(t Trip) string {
+	return "<b>" + placeName(t.To) + "</b> from <b>" + placeName(t.From) + "</b>"
 }
 
 // firstRideText is the first bus or train and when it is boarded; empty for

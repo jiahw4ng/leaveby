@@ -36,16 +36,10 @@ func routeBehaviour() stepBehaviour {
 // since a user who wants to plan a trip may want a recurring one.
 func (s *session) startPlan(ctx context.Context) error { return s.startTrip(ctx, flowPlan) }
 
-// startTrip starts flow, which plans a trip, by asking for the start. A user
-// without a home sets one first (UC01 1a).
+// startTrip starts flow, which plans a trip, by asking for the start. The
+// menu it is opened from has seen to it that the user has a home.
 func (s *session) startTrip(ctx context.Context, flow string) error {
 	s.conv = Conversation{Flow: flow, Menu: s.conv.Menu}
-	if s.user.Home == nil {
-		if err := s.sayWithoutButtons(ctx, Message{Text: textNeedHome}); err != nil {
-			return err
-		}
-		return s.askPlace(ctx, placeHome)
-	}
 	return s.choosePlace(ctx, placeStart, false, "")
 }
 

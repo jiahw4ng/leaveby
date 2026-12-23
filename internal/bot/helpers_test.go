@@ -191,6 +191,12 @@ func (h *harness) startPlan() {
 	h.openMenu("🧭 Plan a new trip", "New ad-hoc trip")
 }
 
+// startRecurring opens the recurring trips from the menu.
+func (h *harness) startRecurring() {
+	h.t.Helper()
+	h.openMenu("🗓 Manage trips", "Manage recurring trips")
+}
+
 // planDest plans an ad-hoc trip from home to the arrival day for dest, which is
 // confirmed and not saved.
 func (h *harness) planDest(query string) {

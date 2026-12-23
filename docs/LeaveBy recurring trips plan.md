@@ -15,10 +15,10 @@
   - Manage trips → Manage ad-hoc trips and Manage recurring trips
 - Manage places and Change preferences go straight into their flows (section 6 and /prefs respectively).
 - A button starts its flow the way the command does, in the same message (a tap edits, as elsewhere). The menu's buttons are live only while it is the current prompt; typing a command still works.
-- Slash commands stay as shortcuts, except /plan, which is removed as it could only start an ad-hoc trip: /recurring, /trips, /places (replaces /home, which is removed), /prefs, /cancel. The /help and welcome texts point to /start.
+- Slash commands: /start, /places, /prefs and /cancel. /plan, /trips and /recurring are removed, since the menu asks which kind of trip the user means, and /places replaced /home. The help text is built from the list of commands.
 
 ## 3. Manage trips
-- Ad-hoc: a list of upcoming trips that aren't recurring, numbered in the message ("1️⃣ Mon 5 Jan, 09:00 · leave by 08:22", then "Start: Home" and "Dest: NUS" on their own lines) with numbered buttons, since Telegram cuts long button text in the middle. When tapped, shows the current /trips view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back. /trips opens this list.
+- Ad-hoc: a list of upcoming trips that aren't recurring, numbered in the message ("1️⃣ Mon 5 Jan, 09:00 · leave by 08:22", then "Start: Home" and "Dest: NUS" on their own lines) with numbered buttons, since Telegram cuts long button text in the middle. When tapped, shows the current /trips view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back.
 - Recurring: the series, numbered in the message ("1️⃣ Mon, Wed, Fri 09:00", then the same Start and Dest lines) with numbered buttons. When tapped, shows its details and its next trip, with 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
 - At most 5 recurring series per user; at the cap, "Plan recurring trip" must says so.
 
@@ -61,7 +61,7 @@
 
 ## 8. Data and tests
 - Migration 00002: `recurring_trips`, `trips.recurring_trip_id` (ON DELETE SET NULL), the places index, a `places.saved` flag, and the dropped trip index. sqlc queries, `make gen`, and MemStore to match. `github.com/rivo/uniseg` for counting label characters.
-- bot: the menu and its glance, submenus and Back, two ad-hoc trips side by side, cancel by ID, and the chooser (Home, saved place, deleted place, Other location, the save question and when it is skipped, labels too long, empty, duplicate and with emoji). Also /recurring with delete, adding and deleting places, deleting a place a trip uses (refused), and the same start and destination (refused).
+- bot: the menu and its glance, submenus and Back, two ad-hoc trips side by side, cancel by ID, and the chooser (Home, saved place, deleted place, Other location, the save question and when it is skipped, labels too long, empty, duplicate and with emoji). Also recurring trips with delete, adding and deleting places, deleting a place a trip uses (refused), and the same start and destination (refused).
 - jobs: `PlanRecurring` outcomes and next-day maths across midnight and the end of the week. store: testcontainers tests for the new queries. Then `make check`.
 
 ## Build order
@@ -122,8 +122,8 @@ Storage and job:
 - [x] Deleting a series cancels its scheduled trip and stops its job
 
 Bot:
-- [x] /recurring: chooser, hour and minute without a day, day toggles, confirm
-- [x] List of series, each with 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
+- [x] New recurring trip: chooser, hour and minute without a day, day toggles, confirm
+- [x] List of series, each with 🗑 Delete and ⬅ Back. Opened from /recurring until the menu existed; the command is now removed
 - [x] /trips leaves out recurring trips
 - [x] Tests: the recurring cases in section 8, for bot, jobs and store
 - [x] Docs: new use cases, data model, rechecks and alerts

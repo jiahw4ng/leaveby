@@ -8,7 +8,7 @@
 // resolves places (UC07, UC08), chooser.go asks for a trip's start and
 // destination, savedplaces.go runs /places (UC10), plan.go plans ad-hoc trips (UC01,
 // UC04), timepicker.go builds the arrival time picker, recurring.go runs
-// /recurring (UC11) and recurringtext.go writes its messages, trip.go sets a
+// recurring trips (UC11) and recurringtext.go writes its messages, trip.go sets a
 // trip's alert (UC02) and lists, shows or cancels trips (UC09), prefs.go runs
 // /prefs (UC05), alerts.go writes the scheduled trip's messages (UC03),
 // mapview.go gives the route map its route, and format.go writes the rest.
@@ -38,9 +38,7 @@ type command struct {
 }
 
 var commands = []command{
-	{"start", "Plan a trip, or open the menu", (*session).start},
-	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
-	{"recurring", "Trips that repeat every week", (*session).startRecurring},
+	{"start", "Plan a trip, or manage your trips", (*session).start},
 	{"places", "Your home and saved places", (*session).startPlaces},
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
 	{"cancel", "Stop what you are doing", (*session).cancel},

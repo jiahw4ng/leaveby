@@ -20,7 +20,7 @@ const (
 	textRecurringDeleted  = "Recurring trip deleted."
 	textRecurringNotSaved = "OK, not saved."
 	textNoDays            = "Pick at least one day."
-	textOnlyRecurring     = "You have no other scheduled trips. Your recurring trips are in /recurring."
+	textOnlyRecurring     = "You have no ad-hoc trips scheduled. Go back to see your recurring trips."
 )
 
 var dayNames = [core.DaysPerWeek]string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
@@ -133,13 +133,13 @@ func RecurringFailedMessage(r RecurringTrip, why PlanFailure, next, now time.Tim
 		PlanTooManyTrips: fmt.Sprintf("You already have %d scheduled trips, the most I can keep.", MaxScheduledTrips),
 		PlanSamePlace:    "It starts and ends at the same place.",
 	}[why]
-	return Message{Text: fmt.Sprintf("⚠️ <b>I couldn't plan your recurring trip %s</b>\nfrom <b>%s</b> to <b>%s</b> by %s.\n\n%s\n\nI'll try again for the next one, %s. To change your recurring trips, use /recurring.",
+	return Message{Text: fmt.Sprintf("⚠️ <b>I couldn't plan your recurring trip %s</b>\nfrom <b>%s</b> to <b>%s</b> by %s.\n\n%s\n\nI'll try again for the next one, %s. To change your recurring trips, go to /start › Manage trips.",
 		dayPhrase(r.Next, now), placeName(r.From), placeName(r.To), hhmm(r.Next), reason, dayPhrase(next, now))}
 }
 
 // RecurringRelaxedMessage says that t, a recurring trip's, was planned outside
 // the user's preferences, since nothing within them arrives on time.
 func RecurringRelaxedMessage(t Trip, now time.Time) Message {
-	return Message{Text: fmt.Sprintf("ℹ️ Your recurring trip to <b>%s</b> by %s %s uses a route outside your /prefs (modes or walking distance), as nothing else arrives on time:\n%s\nLeave by <b>%s</b>",
-		placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), keyRides(t.Plan.RouteKey), hhmm(t.Plan.LatestDeparture))}
+	return Message{Text: fmt.Sprintf("ℹ️ Your recurring trip to %s by %s %s uses a route outside your /prefs (modes or walking distance), as nothing else arrives on time:\n%s\nLeave by <b>%s</b>",
+		destFromStart(t), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), keyRides(t.Plan.RouteKey), hhmm(t.Plan.LatestDeparture))}
 }

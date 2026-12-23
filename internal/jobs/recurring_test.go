@@ -153,7 +153,7 @@ func TestPlanRecurring_OutsideThePreferences(t *testing.T) {
 	require.NoError(t, h.work(1))
 	require.Len(t, h.store.trips, 1)
 	require.Len(t, h.sender.sent, 1)
-	assert.Contains(t, h.sender.sent[0].msg.Text, "uses a route outside your /prefs")
+	assert.Contains(t, h.sender.sent[0].msg.Text, "Your recurring trip to <b>Oasis</b> from <b>Bartley</b> by 13:00 today (Thu 17 Dec) uses a route outside your /prefs")
 	h.requireAdvanced()
 }
 

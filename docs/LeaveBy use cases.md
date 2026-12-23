@@ -33,7 +33,7 @@ Twelve use cases cover LeaveBy (LB): finding the latest departure, setting and r
 
 **Actor:** User
 
-**Preconditions:** None.
+**Preconditions:** The User has a home set. The menu, which leads here, sees to it (UC12 1a).
 
 **Guarantees:** If an on-time route exists, LB shows the route options, and the latest departure time of the route the User selects. No trip is saved unless the User sets an alert (UC02).
 
@@ -54,9 +54,6 @@ Use case ends.
 
 **Extensions:**
 
-- 1a. User has no home set.
-  - 1a1. LB performs UC08 Change Home.
-  - Use case resumes from step 2.
 - 3a. User chooses another location, or enters one straight away (also at step 4).
   - 3a1. LB performs UC07 Resolve Place.
   - 3a2. LB asks whether to save the location.
@@ -547,7 +544,7 @@ Use case ends.
 
 **Extensions:**
 
-- 1a. User has no home yet: they are new (`/start`), or tried to plan a trip without one (UC01, UC11).
+- 1a. User has no home yet: they are new, and opened the menu (UC12) or their places (UC10).
   - 1a1. LB requests the home location, suggesting a Telegram location share for accuracy.
   - 1a2. LB performs UC07 Resolve Place.
   - Use case resumes from step 6.
@@ -697,7 +694,7 @@ Use case ends.
 
 **Actor:** User
 
-**Preconditions:** None.
+**Preconditions:** The User has a home set. The menu, which leads here, sees to it (UC12 1a).
 
 **Guarantees:** A User has at most 5 recurring trips. For each arrival of a recurring trip, LB schedules at most one trip, or tells the User why there is none. A recurring trip follows its places when they move (UC08, UC10).
 
@@ -730,9 +727,6 @@ Use case ends.
 - 3b. User already has 5 recurring trips.
   - 3b1. LB says so and suggests deleting one.
   - Use case resumes from step 2.
-- 3c. User has no home set.
-  - 3c1. LB performs UC08 Change Home.
-  - Use case resumes from step 4.
 - 8a. User picks no day.
   - 8a1. LB asks for at least one.
   - Use case resumes from step 7.
