@@ -15,6 +15,9 @@ type Conversation struct {
 	// PromptID is the message whose buttons answer the current step, or 0.
 	// Taps on any other message's buttons are stale and ignored.
 	PromptID int `json:"prompt_id,omitempty"`
+	// Menu is the menu step that the flow was opened from, for its Back
+	// button; empty if a command started it.
+	Menu string `json:"menu,omitempty"`
 	// data collected so far
 	Place     placeData     `json:"place"`
 	Plan      planData      `json:"plan"`
@@ -24,6 +27,7 @@ type Conversation struct {
 
 // Flows.
 const (
+	flowMenu      = "menu"      // /start (UC12)
 	flowHome      = "set_home"  // /start, for a user without a home (UC08)
 	flowPlaces    = "places"    // /places (UC10, UC08)
 	flowPlan      = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
@@ -33,6 +37,9 @@ const (
 
 // Steps. What each one shows and does is its stepBehaviour (behaviourOf).
 const (
+	stepMenu             = "menu"              // the main menu (UC12 2)
+	stepMenuPlan         = "menu_plan"         // submenu: plan a new trip
+	stepMenuTrips        = "menu_trips"        // submenu: manage trips
 	stepPlaceChoose      = "place_choose"      // home, saved places and Other location as buttons (UC01 2)
 	stepPlaceSimilar     = "place_similar"     // use the saved place there instead? Yes or No
 	stepPlaceSave        = "place_save"        // save the location found? Yes or No
@@ -134,6 +141,7 @@ const (
 	cbYes             = "yes"
 	cbNo              = "no"
 	cbBack            = "back"  // the time picker's previous step, or the route options
+	cbMenu            = "menu"  // menu:<a button of the menu>, see menu.go (UC12)
 	cbPick            = "pick"  // pick:<index> or pick:none
 	cbPickNone        = "none"  // the value of pick:none
 	cbDay             = "day"   // day:0 today, day:1 tomorrow
@@ -158,10 +166,14 @@ const (
 	weekdayDone       = "done"
 	cbAlert           = "alert" // set an alert for the chosen route (UC02)
 	cbPref            = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
-	// trip:<trip ID>:<action>, or trip:list. These belong to the user's
+	// trip:<trip ID>:<action>, or trip:<list or menu>. These belong to the user's
 	// trips, not the current flow, so they work at any time (UC09).
-	cbTrip       = "trip"
-	cbTripList   = "list" // trip:list, the list of trips
-	cbTripShow   = "show"
-	cbTripCancel = "cancel" // while the trip is scheduled
+	cbTrip     = "trip"
+	cbTripList = "list" // trip:list, the list of trips
+	cbTripShow = "show"
+	// The same for a list opened from the menu, whose Back returns there.
+	cbTripMenuList = "mlist"
+	cbTripMenuShow = "mshow"
+	cbTripMenu     = "menu"   // trip:menu, back to the menu
+	cbTripCancel   = "cancel" // while the trip is scheduled
 )

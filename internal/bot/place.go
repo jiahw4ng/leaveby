@@ -220,17 +220,20 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 			return err
 		}
 		if s.conv.Flow == flowPlaces {
-			return s.showPlace(ctx, 0, homeSetText(p, true))
+			return s.showPlace(ctx, 0, homeSetText(p))
 		}
-		planning := s.conv.Flow == flowPlan || s.conv.Flow == flowRecurring
-		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
+		flow := s.conv.Flow
+		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p)}); err != nil {
 			return err
 		}
-		if planning {
+		if flow == flowPlan || flow == flowRecurring {
 			return s.choosePlace(ctx, placeStart, false, "") // UC01 1a: resume from step 2
 		}
-		s.end()
-		return nil
+		s.conv = Conversation{Flow: flowMenu} // /start: on to the menu
+		if err := s.loadGlance(ctx); err != nil {
+			return err
+		}
+		return s.showNextStep(ctx, stepMenu)
 	case placeSave:
 		if s.conv.Place.SavedID != 0 {
 			return s.movePlace(ctx, p)

@@ -38,7 +38,7 @@ func (s *session) startPlan(ctx context.Context) error { return s.startTrip(ctx,
 // startTrip starts flow, which plans a trip, by asking for the start. A user
 // without a home sets one first (UC01 1a).
 func (s *session) startTrip(ctx context.Context, flow string) error {
-	s.conv = Conversation{Flow: flow}
+	s.conv = Conversation{Flow: flow, Menu: s.conv.Menu}
 	if s.user.Home == nil {
 		if err := s.sayWithoutButtons(ctx, Message{Text: textNeedHome}); err != nil {
 			return err

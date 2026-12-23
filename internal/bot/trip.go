@@ -109,25 +109,28 @@ func (s *session) toCome(t Trip) bool { return t.Plan.LatestDeparture.After(s.no
 // showTrips is /trips (UC09): the list of trips.
 func (s *session) showTrips(ctx context.Context) error {
 	s.end()
-	return s.listTrips(ctx)
+	return s.listTrips(ctx, false)
 }
 
 // listTrips says the user's trips, scheduled or under way, with a button to
-// show each.
-func (s *session) listTrips(ctx context.Context) error {
+// show each. fromMenu adds the way back to the menu.
+func (s *session) listTrips(ctx context.Context, fromMenu bool) error {
 	trips, err := s.b.Store.UpcomingTrips(ctx, s.user.TelegramID, s.now())
 	if err != nil {
 		return err
 	}
 	all := len(trips)
 	trips = lo.Filter(trips, func(t Trip, _ int) bool { return t.SeriesID == 0 }) // the others are in /recurring
-	if len(trips) == 0 {
-		return s.sayWithoutButtons(ctx, Message{Text: lo.Ternary(all == 0, textNoTrip, textOnlyRecurring)})
+	m := Message{Text: lo.Ternary(all == 0, textNoTrip, textOnlyRecurring)}
+	if len(trips) > 0 {
+		show := lo.Ternary(fromMenu, cbTripMenuShow, cbTripShow)
+		m.Text = tripsText(trips, s.user.Home, s.now())
+		m.Buttons = numberRows(len(trips), func(i int) string { return tripData(trips[i].ID, show) })
 	}
-	_, err = s.say(ctx, Message{
-		Text:    tripsText(trips, s.user.Home, s.now()),
-		Buttons: numberRows(len(trips), func(i int) string { return tripData(trips[i].ID, cbTripShow) }),
-	})
+	if fromMenu {
+		m.Buttons = append(m.Buttons, []Button{{Text: "⬅ Back", Data: cbTrip + ":" + cbTripMenu}})
+	}
+	_, err = s.say(ctx, m)
 	return err
 }
 
@@ -136,8 +139,9 @@ func (s *session) listTrips(ctx context.Context) error {
 // user on the way. The trip is shown at once from what is stored, then with
 // its route step by step, which must be asked of the router again (design:
 // Storing trips). If that fails, what is shown stands.
-func (s *session) showTrip(ctx context.Context, t Trip) error {
-	buttons := [][]Button{{{Text: "⬅ Back", Data: cbTrip + ":" + cbTripList}}}
+func (s *session) showTrip(ctx context.Context, t Trip, fromMenu bool) error {
+	list := lo.Ternary(fromMenu, cbTripMenuList, cbTripList)
+	buttons := [][]Button{{{Text: "⬅ Back", Data: cbTrip + ":" + list}}}
 	if s.toCome(t) {
 		buttons = append([][]Button{{{Text: "❌ Cancel trip", Data: tripData(t.ID, cbTripCancel)}}}, buttons...)
 	}
@@ -166,10 +170,17 @@ func tripData(tripID int64, action string) string {
 }
 
 // tripButton handles a button of the list of trips or of one trip, whose data
-// after "trip:" is value. It leaves any flow the user is in as it is.
+// after "trip:" is value. It leaves any flow the user is in as it is,
+// but for going back to the menu.
 func (s *session) tripButton(ctx context.Context, value string) (notice string, err error) {
-	if value == cbTripList {
-		return "", s.listTrips(ctx)
+	switch value {
+	case cbTripList, cbTripMenuList:
+		return "", s.listTrips(ctx, value == cbTripMenuList)
+	case cbTripMenu:
+		if s.conv.PromptID != s.tap.id {
+			s.dropPrompt(ctx) // the menu replaces any other flow, as a command does
+		}
+		return "", s.showMenu(ctx, stepMenuTrips)
 	}
 	idText, action, _ := strings.Cut(value, ":")
 	id, parseErr := strconv.ParseInt(idText, 10, 64)
@@ -181,11 +192,13 @@ func (s *session) tripButton(ctx context.Context, value string) (notice string, 
 	if err != nil {
 		return "", err
 	}
+	fromMenu := action == cbTripMenuShow
+	show := action == cbTripShow || fromMenu
 	switch {
-	case action == cbTripShow && ok && t.ArriveBy.After(s.now()):
-		return "", s.showTrip(ctx, t)
-	case action == cbTripShow: // the list is out of date
-		return textTripOver, s.listTrips(ctx)
+	case show && ok && t.ArriveBy.After(s.now()):
+		return "", s.showTrip(ctx, t, fromMenu)
+	case show: // the list is out of date
+		return textTripOver, s.listTrips(ctx, fromMenu)
 	case action == cbTripCancel && ok && s.toCome(t):
 		return s.cancelTrip(ctx, t)
 	default:

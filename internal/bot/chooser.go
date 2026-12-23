@@ -74,11 +74,24 @@ func chooseView(s *session) Message {
 		}
 	}
 	rows = append(rows, []Button{{Text: "Other location", Data: cbPlaceOther}})
+	if s.canLeaveChooser() {
+		rows = s.withMenuBack(rows)
+	}
 	return Message{Text: under(s.places.note, choosePlaceText(s.conv.Place, s.conv.Plan, s.from())), Buttons: rows}
+}
+
+// canLeaveChooser reports whether the chooser is the flow's first screen.
+func (s *session) canLeaveChooser() bool {
+	return s.conv.Place.For == placeStart && !s.conv.Place.Change
 }
 
 func (s *session) chooseButton(ctx context.Context, key, value string) (bool, error) {
 	switch key {
+	case cbBack:
+		if !s.canLeaveChooser() {
+			return false, nil
+		}
+		return s.backToMenu(ctx)
 	case cbPlaceOther:
 		return true, s.showNextStep(ctx, stepPlace)
 	case cbPlace:

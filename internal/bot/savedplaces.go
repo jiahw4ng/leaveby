@@ -63,7 +63,7 @@ func (s *session) showPlaces(ctx context.Context, note string) error {
 	if err != nil {
 		return err
 	}
-	s.conv = Conversation{Flow: flowPlaces}
+	s.conv = Conversation{Flow: flowPlaces, Menu: s.conv.Menu}
 	s.places = placesPage{saved: saved, note: note}
 	return s.showPage(ctx, stepPlaces)
 }
@@ -84,7 +84,7 @@ func (s *session) showPlace(ctx context.Context, id int64, note string) error {
 			return s.placeGone(ctx)
 		}
 	}
-	s.conv = Conversation{Flow: flowPlaces, Place: placeData{SavedID: id, Label: open.Label}}
+	s.conv = Conversation{Flow: flowPlaces, Menu: s.conv.Menu, Place: placeData{SavedID: id, Label: open.Label}}
 	s.places = placesPage{open: open, note: note}
 	return s.showPage(ctx, stepSavedPlace)
 }
@@ -115,11 +115,13 @@ func placesView(s *session) Message {
 		rows = append(rows, savedPlaceRow(p))
 	}
 	rows = append(rows, []Button{{Text: "➕ Add place", Data: cbPlaceAdd}})
-	return Message{Text: under(s.places.note, textPlaces), Buttons: rows}
+	return Message{Text: under(s.places.note, textPlaces), Buttons: s.withMenuBack(rows)}
 }
 
 func (s *session) placesButton(ctx context.Context, key, value string) (bool, error) {
 	switch key {
+	case cbBack:
+		return s.backToMenu(ctx)
 	case cbPlace:
 		id, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {

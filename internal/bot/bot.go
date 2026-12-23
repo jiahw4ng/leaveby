@@ -4,12 +4,14 @@
 // Sender, so tests drive it with fakes (design: Testing strategy, bot).
 //
 // The files: bot.go dispatches updates, stepbehaviour.go looks up what each
-// step of a flow shows and does, place.go resolves places (UC07,
-// UC08), savedplaces.go runs /places (UC10), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
-// time picker, recurring.go runs /recurring (UC11), recurringtext.go writes its messages, trip.go sets a trip's alert (UC02) and lists, shows or cancels
-// trips (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
-// trip's messages (UC03), mapview.go gives the route map its route, and
-// format.go writes the rest.
+// step of a flow shows and does, menu.go shows the menu (UC12), place.go
+// resolves places (UC07, UC08), chooser.go asks for a trip's start and
+// destination, savedplaces.go runs /places (UC10), plan.go runs /plan (UC01,
+// UC04), timepicker.go builds the arrival time picker, recurring.go runs
+// /recurring (UC11) and recurringtext.go writes its messages, trip.go sets a
+// trip's alert (UC02) and lists, shows or cancels trips (UC09), prefs.go runs
+// /prefs (UC05), alerts.go writes the scheduled trip's messages (UC03),
+// mapview.go gives the route map its route, and format.go writes the rest.
 package bot
 
 import (
@@ -35,7 +37,7 @@ type command struct {
 }
 
 var commands = []command{
-	{"start", "Welcome", (*session).start},
+	{"start", "Open the menu", (*session).start},
 	{"plan", "Find the latest time to leave", (*session).startPlan},
 	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
 	{"recurring", "Trips that repeat every week", (*session).startRecurring},
@@ -146,6 +148,8 @@ type session struct {
 	places placesPage
 	// recurring is the same for the steps that show recurring trips.
 	recurring recurringPage
+	// glance is the same for stepMenu.
+	glance menuGlance
 }
 
 // tapped is the message whose button was tapped. A tap only edits: what the
@@ -204,6 +208,7 @@ func (s *session) dispatch(ctx context.Context, u Update) (string, error) {
 // command runs a slash command. Unknown ones get the help text.
 func (s *session) command(ctx context.Context, name string) error {
 	s.dropPrompt(ctx)
+	s.conv.Menu = ""
 	cmd, ok := lo.Find(commands, func(c command) bool { return c.name == name })
 	if !ok {
 		s.end()
@@ -212,10 +217,11 @@ func (s *session) command(ctx context.Context, name string) error {
 	return cmd.run(s, ctx)
 }
 
-// start is /start: a welcome, then the home to set if there is none.
+// start is /start: the menu (UC12), after a welcome and the home to set if
+// there is none.
 func (s *session) start(ctx context.Context) error {
 	if s.user.Home != nil {
-		return s.sayWithoutButtons(ctx, Message{Text: welcomeBackText(*s.user.Home)})
+		return s.showMenu(ctx, stepMenu)
 	}
 	if err := s.sayWithoutButtons(ctx, Message{Text: textWelcome}); err != nil {
 		return err

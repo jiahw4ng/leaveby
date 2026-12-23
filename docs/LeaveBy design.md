@@ -548,7 +548,7 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 
 | Command | Use case |
 | --- | --- |
-| `/start` | Register the user, then run UC08 to set their home |
+| `/start` | UC12 Use Menu. Registers a new user, and runs UC08 first if they have no home |
 | `/plan` | UC01 Find Latest Departure, optionally followed by UC02 Set Up Trip Alert. Runs UC08 first if the user has no home |
 | `/trips` | UC09 View Scheduled Trips: a list, then one trip with Cancel trip and Missed it buttons |
 | `/recurring` | UC11 Manage Recurring Trips |
@@ -602,6 +602,9 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Cancel trip | `trip:<id>:cancel` | `trips` |
 | A trip in the `/trips` list | `trip:<id>:show` | `trips` |
 | Back to the `/trips` list | `trip:list` | `trips` |
+| The same, in a list opened from the menu | `trip:<id>:mshow`, `trip:mlist` | `trips` |
+| Back from that list to the menu | `trip:menu` | none |
+| Menu (UC12) | `menu:<button>` | the menu to go back to, in `conversations.data` |
 | Missed it | `trip:<id>:missed` | `trips` |
 
 Every handler checks that the trip belongs to the user who tapped it.

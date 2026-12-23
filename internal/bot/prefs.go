@@ -106,7 +106,7 @@ func prefsPickBehaviour() stepBehaviour {
 // startPrefs is /prefs: the menu, with the user's current settings
 // (UC05 2).
 func (s *session) startPrefs(ctx context.Context) error {
-	s.conv = Conversation{Flow: flowPrefs, Prefs: prefsData{Prefs: s.user.Prefs, LeadMin: s.user.LeadMin}}
+	s.conv = Conversation{Flow: flowPrefs, Menu: s.conv.Menu, Prefs: prefsData{Prefs: s.user.Prefs, LeadMin: s.user.LeadMin}}
 	return s.showNextStep(ctx, stepPrefs)
 }
 

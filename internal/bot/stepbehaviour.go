@@ -33,6 +33,12 @@ type stepBehaviour struct {
 // behaviour: its buttons have expired and it takes no input.
 func behaviourOf(step string) stepBehaviour {
 	switch step {
+	case stepMenu:
+		return menuBehaviour()
+	case stepMenuPlan:
+		return menuPlanBehaviour()
+	case stepMenuTrips:
+		return menuTripsBehaviour()
 	case stepPlaceChoose:
 		return placeChooseBehaviour()
 	case stepPlaceSimilar:

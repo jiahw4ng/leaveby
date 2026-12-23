@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 19, 2026
 
-Eleven use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home, viewing scheduled trips, managing saved places and recurring trips.
+Twelve use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home, viewing scheduled trips, managing saved places and recurring trips, and the menu that leads to them.
 
 - **System:** LeaveBy (LB), which tells a commuter the latest time to leave by public transport and alerts them before it passes.
 - **Primary actor:** User, a commuter who uses LB through its Telegram bot. LB shows results and sends alerts as Telegram messages.
@@ -747,3 +747,43 @@ Use case ends.
   - \*b1. LB schedules the one that leaves latest, and tells the User that it is outside their preferences.
 - \*c. At any time, User chooses to cancel.
   - Use case ends.
+
+## UC12 Use the menu
+
+**System:** LeaveBy (LB)
+
+**Use case:** UC12 - Use Menu
+
+**Actor:** User
+
+**Preconditions:** None.
+
+**MSS:**
+
+1. User opens the menu.
+2. LB shows each trip under way, the next trip to come, and buttons to plan a new trip, manage trips, manage places and change preferences.
+3. User chooses to plan a new trip.
+4. LB asks whether it is an ad-hoc or a recurring one.
+5. User picks one.
+6. LB performs UC01 Find Latest Departure, or UC11 Manage Recurring Trips from step 4.
+   Use case ends.
+
+**Next trip:** the one that arrives soonest of those still to leave, with its latest departure time. A recurring trip that is not planned yet has no departure time, so LB shows its arrival time.
+
+**Extensions:**
+
+- 1a. User has no home set.
+  - 1a1. LB performs UC08 Change Home.
+  - Use case resumes from step 2.
+- 3a. User chooses to manage trips.
+  - 3a1. LB asks whether ad-hoc or recurring ones, and User picks.
+  - 3a2. LB performs UC09 View Scheduled Trips or UC11 Manage Recurring Trips.
+  - Use case ends.
+- 3b. User chooses to manage places.
+  - 3b1. LB performs UC10 Manage Places.
+  - Use case ends.
+- 3c. User chooses to change preferences.
+  - 3c1. LB performs UC05 Set Route Preferences.
+  - Use case ends.
+- \*a. User chooses to go back, from a submenu or from the first screen of UC01, UC09, UC10 or UC11 opened from the menu.
+  - \*a1. LB shows the menu it was opened from.

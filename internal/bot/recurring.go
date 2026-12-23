@@ -88,7 +88,7 @@ func (s *session) showRecurring(ctx context.Context, note string) error {
 	if err != nil {
 		return err
 	}
-	s.conv = Conversation{Flow: flowRecurring}
+	s.conv = Conversation{Flow: flowRecurring, Menu: s.conv.Menu}
 	s.recurring = recurringPage{all: all, note: note}
 	return s.showPage(ctx, stepRecurring)
 }
@@ -97,11 +97,13 @@ func recurringView(s *session) Message {
 	all := s.recurring.all
 	rows := numberRows(len(all), func(i int) string { return cbRecurring + ":" + strconv.FormatInt(all[i].ID, 10) })
 	rows = append(rows, []Button{{Text: "➕ New recurring trip", Data: cbRecurringAdd}})
-	return Message{Text: under(s.recurring.note, recurringListText(all, s.user.Home)), Buttons: rows}
+	return Message{Text: under(s.recurring.note, recurringListText(all, s.user.Home)), Buttons: s.withMenuBack(rows)}
 }
 
 func (s *session) recurringButton(ctx context.Context, key, value string) (bool, error) {
 	switch key {
+	case cbBack:
+		return s.backToMenu(ctx)
 	case cbRecurring:
 		id, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
@@ -130,7 +132,7 @@ func (s *session) openRecurring(ctx context.Context, id int64, step string) erro
 	if err != nil {
 		return err
 	}
-	s.conv = Conversation{Flow: flowRecurring, Recurring: recurringData{ID: id}}
+	s.conv = Conversation{Flow: flowRecurring, Menu: s.conv.Menu, Recurring: recurringData{ID: id}}
 	s.recurring = recurringPage{open: open}
 	if t, ok := lo.Find(trips, func(t Trip) bool { return t.SeriesID == id && s.toCome(t) }); ok {
 		s.recurring.trip = &t

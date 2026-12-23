@@ -19,18 +19,16 @@ func TestStart_NewUserSetsHome(t *testing.T) {
 	require.Equal(t, []string{"Yes", "No"}, h.labels())
 
 	h.tap("Yes")
-	requireContains(t, h.last(), "Home set to <b>BARTLEY MRT STATION (CC12)</b>", "/plan")
+	requireContains(t, h.last(), "Home set to <b>BARTLEY MRT STATION (CC12)</b>", emptyMenu)
 	require.Equal(t, bartley, *h.user().Home)
-	require.False(t, h.inFlow())
-	require.Empty(t, h.labels(), "no buttons left to tap")
+	require.Equal(t, mainMenu, h.labels())
 }
 
 func TestStart_ReturningUser(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	h.command("start")
-	requireContains(t, h.last(), "Welcome back", "BARTLEY")
-	require.False(t, h.inFlow())
+	require.Equal(t, emptyMenu, h.last())
 }
 
 func TestHome_ReplacingAsksFirst(t *testing.T) {
@@ -61,7 +59,7 @@ func TestPlace_Candidates(t *testing.T) {
 	h.tap("2")
 	// A first home needs no second confirmation (UC08 1a).
 	require.Equal(t, tampines[1], *h.user().Home)
-	require.False(t, h.inFlow())
+	require.Equal(t, mainMenu, h.labels())
 }
 
 func TestPlace_CandidateForExistingHomeAsksToReplace(t *testing.T) {

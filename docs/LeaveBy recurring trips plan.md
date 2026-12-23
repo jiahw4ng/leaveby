@@ -130,17 +130,17 @@ Bot:
 
 ### Phase 5: /start menu (section 2)
 Decide first:
-- [ ] What does "Next:" show for a recurring trip not planned yet? It has no "leave by" time. Suggestion: show "arrive by 09:00" until it is planned
+- [x] What does "Next:" show for a recurring trip not planned yet? It has no "leave by" time. Decided: "arrive by 09:00" until it is planned
 
 Build:
-- [ ] `internal/bot/menu.go`: the menu, its two submenus and ⬅ Back
-- [ ] The glance: trips under way and the next trip
-- [ ] Each button starts its flow in the same message
-- [ ] Trip and series lists get ⬅ Back to the submenu when opened from it
-- [ ] /start asks for a home first, then shows the menu
-- [ ] Update Telegram's command list, /help and the welcome text
-- [ ] Tests: the menu, glance, submenus and Back
-- [ ] Docs: /start and the commands table
+- [x] `internal/bot/menu.go`: the menu, its two submenus and ⬅ Back
+- [x] The glance: trips under way and the next trip
+- [x] Each button starts its flow in the same message
+- [x] Trip and series lists get ⬅ Back to the submenu when opened from it
+- [x] /start asks for a home first, then shows the menu
+- [x] Update Telegram's command list, /help and the welcome text
+- [x] Tests: the menu, glance, submenus and Back
+- [x] Docs: /start and the commands table
 
 ### Phase 6: Final check
 - [ ] Try it in Telegram: two trips on one day, a recurring trip planned and alerted, a deleted series

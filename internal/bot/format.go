@@ -20,6 +20,7 @@ import (
 const (
 	textWelcome = "Hi! I'm LeaveBy. I tell you the latest time you can leave and still arrive on time by bus, MRT or LRT."
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
+		"/start – open the menu\n" +
 		"/plan – find the latest time to leave\n" +
 		"/trips – see or cancel your scheduled trips\n" +
 		"/recurring – trips that repeat every week\n" +
@@ -29,8 +30,11 @@ const (
 	textCancelled       = "Cancelled."
 	textNothingToCancel = "Nothing to cancel."
 	textExpired         = "This button has expired."
-	textSomethingWrong  = "Sorry, something went wrong. Please start again with /plan."
+	textSomethingWrong  = "Sorry, something went wrong. Please start again with /start."
 	textUseButtons      = "Please use the buttons above, or /cancel to start over."
+
+	textMenuPlan  = "Plan a new trip.\n\nAn <b>ad-hoc</b> trip is for today or tomorrow. A <b>recurring</b> trip repeats every week, on the days you choose."
+	textMenuTrips = "Which trips would you like to manage?"
 
 	textNeedHome    = "First, I need your home, so you can pick it as a start or destination."
 	textEnterPlace  = "Enter a place name, postal code or address, or share a location."
@@ -80,11 +84,6 @@ func placeBlock(p core.Place) string {
 		out += "\n" + esc(p.Address)
 	}
 	return out
-}
-
-func welcomeBackText(home core.Place) string {
-	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/recurring – trips that repeat every week\n/places – your home and saved places\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -301,13 +300,7 @@ func placeInUseText(label string, use PlaceUse, now time.Time) string {
 	return fmt.Sprintf("<b>%s</b> is used by %s. %s", esc(label), out, fix)
 }
 
-func homeSetText(p core.Place, planning bool) string {
-	out := "Home set to <b>" + placeName(p) + "</b>."
-	if !planning {
-		out += "\n\nUse /plan to find the latest time to leave."
-	}
-	return out
-}
+func homeSetText(p core.Place) string { return "Home set to <b>" + placeName(p) + "</b>." }
 
 // dayLabel is "Today", "Tomorrow" or a date, for the day of date.
 func dayLabel(date, now time.Time) string {
