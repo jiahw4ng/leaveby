@@ -41,10 +41,11 @@ func (s *session) startPlan(ctx context.Context) error {
 		}
 		return s.askPlace(ctx, placeHome)
 	}
-	return s.askPlace(ctx, placeDest)
+	return s.choosePlace(ctx, placeStart, false, "")
 }
 
-// from is where the trip starts: the place given (1b), or home.
+// from is where the trip starts. It is home for a plan begun before the bot
+// asked for the start.
 func (s *session) from() core.Place {
 	if p := s.conv.Plan.From; p != nil {
 		return *p
@@ -129,7 +130,7 @@ func optionsView(s *session) Message {
 	buttons := lo.Map(p.Options, func(_ core.RouteOption, i int) Button {
 		return Button{Text: strconv.Itoa(i + 1), Data: cbOption + ":" + strconv.Itoa(i)}
 	})
-	return Message{Text: optionsText(p, s.now()), Buttons: [][]Button{
+	return Message{Text: optionsText(p, s.from(), s.now()), Buttons: [][]Button{
 		buttons,
 		{{Text: "📍 Change start", Data: cbChangeFrom}, {Text: "🏁 Change destination", Data: cbChangeTo}},
 		{{Text: "🕐 Change arrival time", Data: cbChangeTime}},

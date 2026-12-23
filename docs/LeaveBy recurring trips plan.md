@@ -19,7 +19,7 @@
 
 ## 3. Manage trips
 - Ad-hoc: a list of upcoming trips that aren't recurring, numbered in the message ("1️⃣ Mon 5 Jan, 09:00 · leave by 08:22", then "Start: Home" and "Dest: NUS" on their own lines) with numbered buttons, since Telegram cuts long button text in the middle. When tapped, shows the current /trips view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back. /trips opens this list.
-- Recurring: the series, numbered in the message ("1️⃣ Mon, Wed, Fri 09:00", then the same Start and Dest lines) with numbered buttons. When tapped, shows its details and its next trip, with ⏭ Skip next button (cancels the nearest upcoming trip only), 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
+- Recurring: the series, numbered in the message ("1️⃣ Mon, Wed, Fri 09:00", then the same Start and Dest lines) with numbered buttons. When tapped, shows its details and its next trip, with 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
 - At most 5 recurring series per user; at the cap, "Plan recurring trip" must says so.
 
 ## 4. Choosing a start and destination (shared by /plan and /recurring)
@@ -34,9 +34,11 @@
   - Yes → "Enter a label for this location: <location>. Keep it within 20 characters (emojis allowed)." A label over 20 characters gets the same prompt again.
     - Characters are counted as the user sees them (grapheme clusters, so 👨‍👩‍👧 counts as 1).
     - An empty label gets the same prompt again. A label another of the user's places already has (ignoring case) gets "You already have a place called <label>." above the same prompt.
-- Then the flow moves on to the destination, with the same steps.
+- Then the flow moves on to the destination, with the same steps. The destination is asked for under "Start: <location>", and the next question (the arrival time) under "Start: <location>", "To", "Destination: <location>". A place with a label (Home, Work) has it in brackets on the line below.
 - Change start and Change destination on /plan's route options use this chooser too, then search again.
-- New steps: `place_choose` (the button list), `place_save` (Yes/No) and `place_label` (typed text, so `input` sends it to the label handler). Callback data: `home`, `sp:<place id>`, `other`.
+- A place typed or shared at the button list is looked up at once, without tapping Other location. Other location has a ‹ Back button to the list.
+- The save question is skipped when the user already has 10 saved places.
+- Steps: `place_choose` (the button list), `place_similar` (Yes/No), `place_save` (Yes/No) and `place_label` (typed text). Callback data: `sp:0` for home, `sp:<place id>`, `other`.
 
 ## 5. Recurring trips
 - Stored: start, destination, arrival time (HH:MM, SGT), days (bitmask Mon…Sun, eg. Mon and Thurs only is 1001000) and active.
@@ -58,7 +60,7 @@
 
 ## 8. Data and tests
 - Migration 00002: `recurring_trips`, `trips.recurring_trip_id` (ON DELETE SET NULL), the places index, a `places.saved` flag, and the dropped trip index. sqlc queries, `make gen`, and MemStore to match. `github.com/rivo/uniseg` for counting label characters.
-- bot: the menu and its glance, submenus and Back, two ad-hoc trips side by side, cancel by ID, and the chooser (Home, saved place, deleted place, Other location, the save question and when it is skipped, labels too long, empty, duplicate and with emoji). Also /recurring with skip and delete, adding and deleting places, deleting a place a trip uses (refused), and the same start and destination (refused).
+- bot: the menu and its glance, submenus and Back, two ad-hoc trips side by side, cancel by ID, and the chooser (Home, saved place, deleted place, Other location, the save question and when it is skipped, labels too long, empty, duplicate and with emoji). Also /recurring with delete, adding and deleting places, deleting a place a trip uses (refused), and the same start and destination (refused).
 - jobs: `PlanRecurring` outcomes and next-day maths across midnight and the end of the week. store: testcontainers tests for the new queries. Then `make check`.
 
 ## Build order
@@ -96,22 +98,22 @@ Before the chooser, which lists saved places and reuses the label prompt.
 
 ### Phase 3: Start and destination chooser (sections 4 and 7)
 Before recurring trips, which use the same chooser.
-- [ ] Bot: `place_choose` step (Home, saved places, Other location), start first and then destination
-- [ ] Bot: offer the saved place when the location matches one
-- [ ] Bot: `place_save` step, leading to `place_label`
-- [ ] Bot: refuse the same start and destination before searching
-- [ ] Bot: use the chooser for Change start and Change destination, and remove "Start somewhere else"
-- [ ] Tests: the chooser cases in section 8
-- [ ] Docs: UC01 (start first), UC07, buttons table
+- [x] Bot: `place_choose` step (Home, saved places, Other location), start first and then destination
+- [x] Bot: offer the saved place when the location matches one
+- [x] Bot: `place_save` step, leading to `place_label`
+- [x] Bot: refuse the same start and destination before searching
+- [x] Bot: use the chooser for Change start and Change destination, and remove "Start somewhere else"
+- [x] Tests: the chooser cases in section 8
+- [x] Docs: UC01 (start first), UC07, buttons table
 
 ### Phase 4: Recurring trips (section 5, recurring part of 3)
-Decide first:
-- [ ] What does "Skip next" change? A trip is only created about 2 hours before it is due, so usually there is no trip to cancel yet. Suggestion: store the skipped date on the series, and also cancel that day's trip if it exists
-- [ ] When the user changes home, does a series that uses Home follow it? Changing home adds a new `places` row, so a series would keep the old address. Suggestion: follow the new home, as a series that uses a saved place will follow its edits (the place keeps its row)
+Decided:
+- A series that uses Home follows a home change. Changing home adds a new `places` row, so the series must refer to home itself and not to that row. A series that uses a saved place follows its edits, since the place keeps its row. Trips already scheduled keep the old location
+- There is no "Skip next"
 
 Storage and job:
 - [ ] Migration 00004: `recurring_trips` and `trips.recurring_trip_id`
-- [ ] Store and MemStore: `SaveRecurringTrip` (at most 5), list, skip and delete. Saving also adds the first job, in the same transaction
+- [ ] Store and MemStore: `SaveRecurringTrip` (at most 5), list and delete. Saving also adds the first job, in the same transaction
 - [ ] `DeletePlace`: also refuse while a series uses the place
 - [ ] Next-day calculation, as a pure function: across midnight and the end of the week
 - [ ] `PlanRecurring` job, registered in `jobs.NewClient`. Retries must not create a second trip for the same day
@@ -120,7 +122,7 @@ Storage and job:
 
 Bot:
 - [ ] /recurring: chooser, hour and minute without a day, day toggles, confirm
-- [ ] List of series, each with ⏭ Skip next, 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
+- [ ] List of series, each with 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
 - [ ] /trips leaves out recurring trips
 - [ ] Tests: the recurring cases in section 8, for bot, jobs and store
 - [ ] Docs: new use cases, data model, rechecks and alerts
@@ -140,5 +142,5 @@ Build:
 - [ ] Docs: /start and the commands table
 
 ### Phase 6: Final check
-- [ ] Try it in Telegram: two trips on one day, a recurring trip planned and alerted, a skipped day, a deleted series
+- [ ] Try it in Telegram: two trips on one day, a recurring trip planned and alerted, a deleted series
 - [ ] Try migrations 00002 to 00004 on a copy of the live database

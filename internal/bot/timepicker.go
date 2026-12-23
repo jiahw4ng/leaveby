@@ -129,7 +129,7 @@ func dayView(s *session) Message {
 		}
 	}
 	return Message{
-		Text:    fmt.Sprintf("When do you need to arrive at <b>%s</b>?", placeName(*s.conv.Plan.To)),
+		Text:    under(tripEndsText(s.from(), s.conv.Plan), "When do you need to arrive?"),
 		Buttons: [][]Button{days},
 	}
 }

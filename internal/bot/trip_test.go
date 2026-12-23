@@ -157,18 +157,6 @@ func TestAlert_TooManyTrips(t *testing.T) {
 	requireContains(t, h.last(), "🔔 Alert set.")
 }
 
-func TestAlert_SameStartAndDestination(t *testing.T) {
-	h := newHarness(t)
-	h.setHome()
-	h.planTo("bartley mrt", "13", "00")
-	h.tap("1")
-	h.tap("🔔 Set alert")
-	h.tap("Yes")
-	requireContains(t, h.last(), "That trip starts and ends at the same place.")
-	require.Empty(t, h.trips())
-	require.False(t, h.inFlow())
-}
-
 func TestAlert_AlertTimePassed(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()

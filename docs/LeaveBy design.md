@@ -198,7 +198,7 @@ From each route key's latest on-time run, core picks:
 | Least walking | Lowest `walkDistance` |
 | Fewest transfers | Fewest `transfers` |
 
-Ties go to the later departure. A route that wins several options is shown once, labelled with each. Every route shows its latest departure, walking distance, transfers and fare. The route the user picks becomes the trip's route: its route key and the derived times in Storing trips.
+Ties go to the later departure. A route that wins several options is shown once, labelled with each. Every route shows its latest departure, rides, walking distance and fare. The route the user picks becomes the trip's route: its route key and the derived times in Storing trips.
 
 ### Itinerary filters
 
@@ -550,10 +550,10 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Day | `day:0` (today), `day:1` (tomorrow) | none |
 | Hour | `hr:<0-23>` | none |
 | Minute | `min:<00-50>` | none |
-| Back (hour and minute pickers, chosen route) | `back` | the current conversation step |
-| Start somewhere else (UC01 1b) | `start` | none |
+| Back (hour and minute pickers, chosen route, entering a location) | `back` | the current conversation step |
+| Home or a saved place, as a start or destination (UC01 3) | `sp:0`, `sp:<place id>` | `users`, `places` |
+| Other location (UC01 3a) | `other` | none |
 | Change start, Change destination (UC01 8a), Change arrival time (8b) | `from`, `to`, `when` | none |
-| Start from home (UC01 8a, when the start was elsewhere) | `home` | none |
 | Place candidate (UC07) | `pick:<index>` | candidates stored in `conversations.data` |
 | None of these | `pick:none` | none |
 | Route option (UC01) | `opt:<index>` | options stored in `conversations.data` |
@@ -561,7 +561,7 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Add place (UC10) | `add` | none |
 | Edit label, Edit location, Delete (UC10) | `label`, `move`, `del` | the place open, in `conversations.data` |
 | Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data` |
-| Yes / No | `yes`, `no` | the current conversation step: confirm a place, set an alert, replace home, search with all modes, keep new preferences |
+| Yes / No | `yes`, `no` | the current conversation step: confirm a place, use the saved place there, save a location, set an alert, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |
 | I'm on my way | `trip:<id>:going` | `trips` |
 | Cancel trip | `trip:<id>:cancel` | `trips` |
@@ -579,7 +579,7 @@ Trip buttons, including the `/trips` list, work whatever the conversation is doi
 
 ### Messages
 
-- **Route options:** each distinct route with the options it wins, its latest departure, walking distance, transfers and fare, and an `opt:` button.
+- **Route options:** each distinct route with the options it wins, its latest departure, rides, walking distance and fare, and an `opt:` button.
 - **Alert:** destination, latest departure, safe departure, ETA of the first bus or train (live from Bus Arrival, or the stored planned boarding), the lines and services from the route key, and the trip buttons. Times not yet covered by live data are marked as estimates. Its message ID is saved so later changes can edit it.
 - **Silent edits:** small changes edit the alert's text in place, with no new notification.
 - **Updates, leave now and fallback:** sent as new messages with sound.

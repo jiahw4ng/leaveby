@@ -8,7 +8,7 @@ transport data and messages you when it's time to go.
 
 ## What it does
 
-- **Finds your latest departure.** Give it a destination and an arrival time. It shows the routes that leave latest, cost least, walk least and have the fewest transfers, each with its fare.
+- **Finds your latest departure.** Give it a start, a destination and an arrival time. It shows the routes that leave latest, cost least, walk least and have the fewest transfers, each with its fare.
 - **Gives you a margin.** For the route you pick, it also shows a safe departure time that gets you there early, and what happens if you miss the latest one.
 - **Alerts you before you need to leave.** It rechecks a scheduled trip against live bus arrivals and train service alerts every 5 minutes, then every minute in the last 10. If buses run early or a line is disrupted, it sends you the new time or a new route.
 
@@ -18,7 +18,7 @@ You can have up to 10 scheduled trips at a time.
 | --- | --- |
 | `/plan` | Find the latest time to leave, and set an alert |
 | `/trips` | See your trips until their arrival times, or cancel one before you leave |
-| `/places` | Change your home, where trips start by default, and save other places |
+| `/places` | Change your home, and save other places to start from or go to |
 | `/prefs` | Change transport modes, maximum walk, buffer, alert time and fare type |
 | `/cancel` | Stop what you are doing |
 

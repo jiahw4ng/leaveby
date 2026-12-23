@@ -126,11 +126,12 @@ func TestPlace_MoreMatchesNamesThePlaceMeant(t *testing.T) {
 	h.setHome()
 	h.places.found["tampines"] = 120
 	h.command("plan")
+	h.tap("🏠 Home")
 	h.text("tampines")
 	requireContains(t, h.last(), "\n\nIntended destination not here? Send a fuller name, a street name or a postal code.")
 
 	h.command("plan")
-	h.tap("Start somewhere else")
+	h.tap("Other location")
 	h.text("tampines")
 	requireContains(t, h.last(), "\n\nYour starting point not here? Send a fuller name")
 }

@@ -41,13 +41,13 @@ Ten use cases cover LeaveBy (LB): finding the latest departure, setting and rece
 **MSS:**
 
 1. User chooses to plan a trip.
-2. LB requests the destination.
-3. User enters the destination.
-4. LB performs UC07 Resolve Place for the destination.
+2. LB requests the start, with buttons for home, each saved place and any other location.
+3. User picks home or a saved place.
+4. LB requests the destination in the same way, leaving out the start, and the User picks it.
 5. LB requests the arrival day (today or tomorrow), hour and minute (in 10-minute steps), offering only times that have not passed.
 6. User picks the arrival time.
-7. LB searches public transport routes from the User's home to the destination, using the User's mode filters and maximum walking distance (UC05).
-8. LB displays the route options, each with its latest departure time, walking distance, number of transfers and fare.
+7. LB searches public transport routes from the start to the destination, using the User's mode filters and maximum walking distance (UC05).
+8. LB displays the route options, each with its latest departure time, rides, walking distance and fare.
 9. User selects a route.
 10. LB displays the route, its latest departure time, the safe departure time using the User's buffer, and what happens if the User misses the latest departure (UC04).
 
@@ -58,11 +58,26 @@ Use case ends.
 - 1a. User has no home set.
   - 1a1. LB performs UC08 Change Home.
   - Use case resumes from step 2.
-- 1b. User chooses to start from somewhere other than home.
-  - 1b1. LB requests the start.
-  - 1b2. User enters the start.
-  - 1b3. LB performs UC07 Resolve Place for the start.
-  - Use case resumes from step 2.
+- 3a. User chooses another location, or enters one straight away (also at step 4).
+  - 3a1. LB performs UC07 Resolve Place.
+  - 3a2. LB asks whether to save the location.
+  - 3a3. User declines.
+  - Use case resumes from the next step, with the location.
+- 3a2a. The location is within 20 m of home or a saved place.
+  - 3a2a1. LB asks whether to use that place instead.
+  - 3a2a2. User accepts.
+  - Use case resumes from the next step, with that place. If the User declines, it resumes from step 3a2.
+- 3a2b. User already has 10 saved places.
+  - Use case resumes from the next step, with the location, which LB does not offer to save.
+- 3a3a. User accepts.
+  - 3a3a1. LB requests a label and saves the location under it, as in UC10 steps 6-8.
+  - Use case resumes from the next step, with the saved place.
+- 3b. The saved place was deleted after its button was shown (also at step 4).
+  - 3b1. LB says so and shows the buttons again.
+  - Use case resumes from step 3.
+- 4a. The destination is the same place as the start, or within 20 m of it.
+  - 4a1. LB says so and requests another.
+  - Use case resumes from step 4.
 - 6a. The arrival time has passed by the time the User finishes picking it.
   - 6a1. LB informs the User and requests a new arrival time.
   - 6a2. User picks a new arrival time.
@@ -87,9 +102,8 @@ Use case ends.
 - 7d2a. User declines.
   - Use case ends.
 - 8a. User chooses to change the start or the destination.
-  - 8a1. LB requests the new place. When changing a start other than home, LB also offers to start from home again.
-  - 8a2. User enters the new place.
-  - 8a3. LB performs UC07 Resolve Place for it.
+  - 8a1. LB requests the new place as in step 2, leaving out the place at the other end of the trip.
+  - 8a2. User picks the new place, with the same extensions as step 3.
   - Use case resumes from step 7, for the same arrival time, or from 6a1 if it has passed.
 - 8b. User chooses to change the arrival time.
   - Use case resumes from step 5, for the same start and destination.
@@ -108,11 +122,12 @@ flowchart TD
     S((Start)) --> A[User chooses to plan a trip]
     A --> H{Home set?}
     H -->|no| SH[[UC08 Change Home]] --> ST
-    H -->|yes| ST{Start from home?}
-    ST -->|no| SS[User enters start] --> RS[[UC07 Resolve Place for start]] --> D
-    ST -->|yes| D[User enters destination]
-    D --> RD[[UC07 Resolve Place for destination]]
-    RD --> T[User picks day, hour and minute]
+    H -->|yes| ST[LB requests the start, then the destination]
+    ST --> PC{Home or a saved place?}
+    PC -->|yes| SE{Same as the other end?}
+    PC -->|no| RS[[UC07 Resolve Place]] --> SV0[LB offers the saved place there, or to save the location] --> SE
+    SE -->|yes| ST
+    SE -->|no, and both are known| T[User picks day, hour and minute]
     T --> TF{Arrival time still in the future?}
     TF -->|no| T
     TF -->|yes| Q[LB searches routes using mode filters and max walking distance]
@@ -130,7 +145,7 @@ flowchart TD
     FA -->|no| E
     FA -->|yes| OPT
     OPT --> CH{User changes start, destination or arrival time?}
-    CH -->|place| CR[[UC07 Resolve Place for the new place]] --> TF
+    CH -->|place| CR[User picks the new place, as above] --> TF
     CH -->|time| T
     CH -->|no| PK[User selects a route]
     PK --> SHW[LB shows route, latest departure, safe departure and UC04 fallback]

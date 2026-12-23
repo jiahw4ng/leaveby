@@ -56,57 +56,35 @@ func (s *session) askPlace(ctx context.Context, purpose string) error {
 // searched, from the route options.
 func (s *session) changePlace(ctx context.Context, purpose string) error {
 	s.dropPrompt(ctx)
-	s.conv.Place = placeData{For: purpose, Change: true}
-	return s.showNextStep(ctx, stepPlace)
+	return s.choosePlace(ctx, purpose, true, "")
 }
 
-// placeView asks for the place, by what it is for.
+// placeView asks for the place, by what it is for. A start or destination
+// was asked for by the chooser, which Back returns to.
 func placeView(s *session) Message {
-	place, plan := s.conv.Place, s.conv.Plan
+	place := s.conv.Place
+	var m Message
 	switch {
 	case place.Retry:
-		return Message{Text: textTryAgain}
+		m.Text = textTryAgain
 	case place.For == placeHome:
-		return Message{Text: askHomeText(s.user.Home)}
+		m.Text = askHomeText(s.user.Home)
 	case place.For == placeSave:
-		return Message{Text: lo.Ternary(place.SavedID == 0, textAskSave, askMoveText(place.Label))}
-	case place.For == placeStart && place.Change:
-		m := Message{Text: changeStartText(s.from(), plan.From == nil)}
-		if plan.From != nil {
-			m.Buttons = [][]Button{{{Text: "🏠 Start from home", Data: cbStartHome}}}
-		}
-		return m
-	case place.For == placeStart:
-		return Message{Text: textAskStart}
-	case place.Change: // placeDest, as below
-		return Message{Text: changeDestText(*plan.To)}
-	case plan.From != nil:
-		return Message{Text: askDestText(*plan.From, false)}
+		m.Text = lo.Ternary(place.SavedID == 0, textAskSave, askMoveText(place.Label))
 	default:
-		return Message{
-			Text:    askDestText(*s.user.Home, true),
-			Buttons: [][]Button{{{Text: "Start somewhere else", Data: cbStartElse}}},
-		}
+		m.Text = textEnterPlace
 	}
+	if place.forTrip() {
+		m.Buttons = [][]Button{{{Text: "‹ Back", Data: cbBack}}}
+	}
+	return m
 }
 
-// placeButton handles "Start somewhere else" on the destination prompt
-// (UC01 1b), and "Start from home" when changing the start.
 func (s *session) placeButton(ctx context.Context, key, _ string) (bool, error) {
-	place := s.conv.Place
-	switch {
-	case key == cbStartElse && place.For == placeDest && !place.Change:
-		s.dropPrompt(ctx)
-		return true, s.askPlace(ctx, placeStart)
-	case key == cbStartHome && place.For == placeStart && place.Change:
-		if err := s.answer(ctx, textFromHome); err != nil {
-			return true, err
-		}
-		s.conv.Plan.From = nil
-		return true, s.replan(ctx)
-	default:
+	if key != cbBack || !s.conv.Place.forTrip() {
 		return false, nil
 	}
+	return true, s.chooseAgain(ctx, "")
 }
 
 // placeInput looks up text or a shared location (UC07 2). The new place
@@ -246,28 +224,18 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 			return err
 		}
 		if planning {
-			return s.askPlace(ctx, placeDest) // UC01 1a: resume from step 2
+			return s.choosePlace(ctx, placeStart, false, "") // UC01 1a: resume from step 2
 		}
 		s.end()
 		return nil
-	case placeStart:
-		s.conv.Plan.From = &p
-		if s.conv.Place.Change {
-			return s.replan(ctx)
-		}
-		return s.askPlace(ctx, placeDest)
 	case placeSave:
 		if s.conv.Place.SavedID != 0 {
 			return s.movePlace(ctx, p)
 		}
 		s.conv.Place.Pending = &p
 		return s.showNextStep(ctx, stepPlaceLabel)
-	default: // placeDest
-		s.conv.Plan.To = &p
-		if s.conv.Place.Change {
-			return s.replan(ctx)
-		}
-		return s.askDay(ctx)
+	default: // placeStart, placeDest
+		return s.placeFound(ctx, p)
 	}
 }
 

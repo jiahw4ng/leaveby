@@ -140,8 +140,8 @@ type session struct {
 	user User
 	conv Conversation
 	tap  tapped
-	// places is what stepPlaces and stepSavedPlace show, set just before
-	// they are shown.
+	// places is what stepPlaces, stepSavedPlace and stepPlaceChoose show, set
+	// just before they are shown.
 	places placesPage
 }
 

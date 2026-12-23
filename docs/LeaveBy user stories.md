@@ -54,7 +54,7 @@ As a commuter whose priorities change from trip to trip, I want to see the best 
 
 Acceptance criteria:
 
-- Each route shows its latest departure, walking distance, number of transfers and fare.
+- Each route shows its latest departure, rides, walking distance and fare.
 - A route that is best on several counts is shown once, labelled with each.
 - Fares use my fare type: adult (default), student, senior citizen, workfare transport concession or persons with disabilities.
 - Routes with more walking than my maximum walking distance, 1,000 metres by default, are excluded.

@@ -23,9 +23,7 @@ func TestText_OutsideAFlowShowsHelp(t *testing.T) {
 func TestText_DuringPickerAsksForButtons(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	h.command("plan")
-	h.text("oasis lrt")
-	h.tap("Yes")
+	h.planDest("oasis lrt")
 	h.text("1pm")
 	requireContains(t, h.last(), "Please use the buttons above")
 	require.Equal(t, []string{"Today", "Tomorrow"}, h.labels(), "the picker still works")
@@ -62,6 +60,7 @@ func TestButton_WrongButtonForStepIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	h.command("plan")
+	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	confirm := h.sender.count()
 	h.tapOn(confirm, "hr:13") // forged: an hour on a Yes/No prompt
@@ -98,10 +97,11 @@ func TestTaps_EditInsteadOfSending(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	h.command("plan")
+	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	sent := h.sender.count()
 
-	for _, label := range []string{"Yes", "Today", "13", "13:00", "1", "‹ Back", "1", "🔔 Set alert", "Yes"} {
+	for _, label := range []string{"Yes", "No", "Today", "13", "13:00", "1", "‹ Back", "1", "🔔 Set alert", "Yes"} {
 		h.tap(label)
 		require.Equal(t, sent, h.sender.count(), "tapping %q sent a message", label)
 	}

@@ -185,12 +185,21 @@ func (h *harness) setHome() {
 	h.tap("Yes")
 }
 
+// planDest goes through /plan from home to the arrival day for dest, which is
+// confirmed and not saved.
+func (h *harness) planDest(query string) {
+	h.t.Helper()
+	h.command("plan")
+	h.tap("🏠 Home")
+	h.text(query)
+	h.tap("Yes")
+	h.tap("No")
+}
+
 // planTo goes through /plan to the options for dest, arriving at hh:mm today.
 func (h *harness) planTo(query, hour, minute string) {
 	h.t.Helper()
-	h.command("plan")
-	h.text(query)
-	h.tap("Yes")
+	h.planDest(query)
 	h.tap("Today")
 	h.tap(hour)
 	h.tap(hour + ":" + minute)

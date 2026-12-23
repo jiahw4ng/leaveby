@@ -31,13 +31,14 @@ const (
 	textSomethingWrong  = "Sorry, something went wrong. Please start again with /plan."
 	textUseButtons      = "Please use the buttons above, or /cancel to start over."
 
-	textNeedHome    = "First, I need your home: trips start there unless you say otherwise."
-	textAskStart    = "Where are you starting from? Send a place name, postal code or address, or share a location."
+	textNeedHome    = "First, I need your home, so you can pick it as a start or destination."
+	textEnterPlace  = "Enter a place name, postal code or address, or share a location."
 	textSendPlace   = "Send a place name, postal code or address, or share a location."
 	textSearchDown  = "Place search isn't working right now. Try again in a moment, or share a location."
 	textTryAgain    = "OK. Send another place name, postal code or address, or " + shareLocation + "."
 	textNoneOfThese = "None of these."
-	textFromHome    = "Starting from home."
+	textSaveThis    = "Would you like to save this location?"
+	textSameEnds    = "Your trip can't start and end at the same place. Pick another."
 
 	textTimePassed    = "That time has passed. Pick a later one."
 	textSearching     = "Searching for routes…"
@@ -92,19 +93,43 @@ func askHomeText(home *core.Place) string {
 		"Send your new home: a postal code, address or place name, or " + shareLocation + "."
 }
 
-func askDestText(from core.Place, isHome bool) string {
-	start := lo.Ternary(isHome, "Starting from home: ", "Starting from ")
-	return start + "<b>" + placeName(from) + "</b>\n\n" +
-		"Where to? Send a place name, postal code or address, or share a location."
+// startText and tripEndsText show what has been picked so far, above the next
+// question.
+func startText(from core.Place, label string) string {
+	return "<b>Start:</b> " + labelledPlace(from, label)
 }
 
-func changeStartText(from core.Place, isHome bool) string {
-	return "Where are you starting from instead of " + lo.Ternary(isHome, "home, ", "") + "<b>" + placeName(from) + "</b>? " +
-		"Send a place name, postal code or address, or share a location."
+func tripEndsText(from core.Place, plan planData) string {
+	return startText(from, plan.FromLabel) + "\n\nTo\n\n<b>Destination:</b> " + labelledPlace(*plan.To, plan.ToLabel)
 }
 
-func changeDestText(to core.Place) string {
-	return "Where to instead of <b>" + placeName(to) + "</b>? Send a place name, postal code or address, or share a location."
+// labelledPlace is p with the label it was picked by, if any, on a new line.
+func labelledPlace(p core.Place, label string) string {
+	if label == "" {
+		return placeName(p)
+	}
+	return placeName(p) + "\n(" + esc(label) + ")"
+}
+
+// choosePlaceText asks for the start or destination, naming the one that a
+// change would replace. A first destination is asked for under the start.
+func choosePlaceText(place placeData, plan planData, from core.Place) string {
+	what, now := "destination", plan.To
+	if place.For == placeStart {
+		what, now = "starting location", plan.From
+	}
+	if place.Change && now != nil {
+		return "What is your new " + what + ", instead of <b>" + placeName(*now) + "</b>?"
+	}
+	ask := "What is your " + what + "?"
+	if place.For == placeDest {
+		return under(startText(from, plan.FromLabel), ask)
+	}
+	return ask
+}
+
+func similarPlaceText(label string) string {
+	return "This location is similar to your existing saved place <b>" + esc(label) + "</b>. Use that instead?"
 }
 
 func noMatchText(query string) string {
@@ -134,6 +159,9 @@ func confirmPlaceText(place placeData, home *core.Place) string {
 }
 
 func chosenPlaceText(p core.Place) string { return "📍 " + placeBlock(p) }
+
+// savedIcon marks home apart from the saved places.
+func savedIcon(p core.SavedPlace) string { return lo.Ternary(p.ID == 0, "🏠", "📍") }
 
 func rejectedPlaceText(purpose string, p core.Place) string {
 	if purpose == placeHome {
@@ -170,8 +198,7 @@ func candidatesText(purpose string, cands []core.Place, more bool) string {
 
 // savedPlaceText shows home or one saved place (UC10 4).
 func savedPlaceText(p core.SavedPlace, note string) string {
-	icon := lo.Ternary(p.ID == 0, "🏠", "📍")
-	return under(note, icon+" <b>"+esc(p.Label)+"</b>\n\n"+placeBlock(p.Place))
+	return under(note, savedIcon(p)+" <b>"+esc(p.Label)+"</b>\n\n"+placeBlock(p.Place))
 }
 
 // under puts text under an optional note.
@@ -306,13 +333,13 @@ func modesText(p core.Prefs) string {
 }
 
 // optionsText lists the route options (UC01 8, US5).
-func optionsText(p planData, now time.Time) string {
+func optionsText(p planData, from core.Place, now time.Time) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Routes to <b>%s</b>, arriving by <b>%s</b> %s:\n", placeName(*p.To), hhmm(p.ArriveBy), dayPhrase(p.ArriveBy, now))
+	fmt.Fprintf(&b, "Routes from <b>%s</b> to <b>%s</b>, arriving by <b>%s</b> %s:\n", placeName(from), placeName(*p.To), hhmm(p.ArriveBy), dayPhrase(p.ArriveBy, now))
 	for i, o := range p.Options {
 		it := o.Itinerary
 		fmt.Fprintf(&b, "\n%s <b>%s</b>\nLeave <b>%s</b> → arrive %s\n%s\n%s\n",
-			keycap(i+1), optionLabels(o.Labels), hhmm(it.Start), hhmm(it.End), rides(it), shortFacts(it, o.Fare, o.HasFare))
+			keycap(i+1), optionLabels(o.Labels), hhmm(it.Start), hhmm(it.End), rides(it), facts(it, o.Fare, o.HasFare))
 	}
 	b.WriteString("\nPick a route:")
 	return b.String()
@@ -493,19 +520,10 @@ func rideName(l core.Leg) string {
 	}
 }
 
-// facts is a route's walking, transfers and fare (US5).
+// facts is a route's walking and fare (US5). The rides shown with it make the
+// transfers clear.
 func facts(it core.Itinerary, f core.Fare, hasFare bool) string {
-	transfers := "no transfers"
-	if it.Transfers > 0 {
-		transfers = fmt.Sprintf("%d %s", it.Transfers, lo.Ternary(it.Transfers == 1, "transfer", "transfers"))
-	}
-	return "🚶 " + metres(it.WalkDistance) + " · 🔁 " + transfers + " · 💳 " + fareText(f, hasFare)
-}
-
-// shortFacts is facts for the options list, where the icons explain the
-// numbers.
-func shortFacts(it core.Itinerary, f core.Fare, hasFare bool) string {
-	return fmt.Sprintf("🚶 %s · 🔁 %d · 💳 %s", metres(it.WalkDistance), it.Transfers, fareText(f, hasFare))
+	return "🚶 " + metres(it.WalkDistance) + " · 💳 " + fareText(f, hasFare)
 }
 
 // tripSummary is a trip's latest departure and arrival, as UC02 shows it.

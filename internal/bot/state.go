@@ -31,6 +31,9 @@ const (
 
 // Steps. What each one shows and does is its stepBehaviour (behaviourOf).
 const (
+	stepPlaceChoose  = "place_choose"  // home, saved places and Other location as buttons (UC01 2)
+	stepPlaceSimilar = "place_similar" // use the saved place there instead? Yes or No
+	stepPlaceSave    = "place_save"    // save the location found? Yes or No
 	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
 	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
 	stepPlaceConfirm = "place_confirm" // one place shown, Yes or No (UC07 3)
@@ -61,6 +64,8 @@ type placeData struct {
 	For        string       `json:"for"` // placeHome, placeStart, placeDest or placeSave
 	Candidates []core.Place `json:"candidates,omitempty"`
 	Pending    *core.Place  `json:"pending,omitempty"` // shown for confirmation
+	// Similar is home or the saved place that Pending is at, offered instead.
+	Similar *core.SavedPlace `json:"similar,omitempty"`
 	// Change is set when the place replaces the start or destination of a
 	// plan already searched: resolving it searches again, for the same
 	// arrival time.
@@ -75,10 +80,18 @@ type placeData struct {
 	Retry bool `json:"retry,omitempty"`
 }
 
+// forTrip reports whether the place is a start or destination, asked for by
+// the chooser.
+func (p placeData) forTrip() bool { return p.For == placeStart || p.For == placeDest }
+
 // planData is what /plan has collected so far.
 type planData struct {
-	From *core.Place `json:"from,omitempty"` // nil means the user's home
+	From *core.Place `json:"from,omitempty"` // see session.from
 	To   *core.Place `json:"to,omitempty"`
+	// FromLabel and ToLabel are the labels From and To were picked or saved
+	// by, such as "Home"; empty for a place without one.
+	FromLabel string `json:"from_label,omitempty"`
+	ToLabel   string `json:"to_label,omitempty"`
 	// Date is the arrival day at midnight, fixed when the day is tapped, so
 	// "tomorrow" keeps meaning the same day if midnight passes while the
 	// user picks the hour.
@@ -120,12 +133,11 @@ const (
 	cbHour        = "hr"    // hr:<0-23>
 	cbMinute      = "min"   // min:<00-50>
 	cbOption      = "opt"   // opt:<index>
-	cbStartElse   = "start" // start somewhere other than home (UC01 1b)
-	cbStartHome   = "home"  // start from home again, when changing the start
 	cbChangeFrom  = "from"  // change the start, from the route options
 	cbChangeTo    = "to"    // change the destination, from the route options
 	cbChangeTime  = "when"  // change the arrival time, from the route options
 	cbPlace       = "sp"    // sp:<saved place ID>, or sp:0 for home
+	cbPlaceOther  = "other" // a start or destination that is not saved
 	cbPlaceAdd    = "add"   // save another place
 	cbPlaceLabel  = "label" // edit the label of the place shown
 	cbPlaceMove   = "move"  // edit the location of the place shown
