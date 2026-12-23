@@ -14,7 +14,8 @@ import (
 // more, it offers the best ones and invites more detail (2c).
 const maxCandidates = 5
 
-// startHome is /home, and /start for a user without a home (UC08).
+// startHome asks for the home (UC08): /start for a user without one, and
+// Change home on /places.
 func (s *session) startHome(ctx context.Context) error {
 	s.conv = Conversation{Flow: flowHome}
 	return s.askPlace(ctx, placeHome)
@@ -68,6 +69,8 @@ func placeView(s *session) Message {
 		return Message{Text: textTryAgain}
 	case place.For == placeHome:
 		return Message{Text: askHomeText(s.user.Home)}
+	case place.For == placeSave:
+		return Message{Text: textAskSave}
 	case place.For == placeStart && place.Change:
 		m := Message{Text: changeStartText(s.from(), plan.From == nil)}
 		if plan.From != nil {
@@ -251,6 +254,9 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 			return s.replan(ctx)
 		}
 		return s.askPlace(ctx, placeDest)
+	case placeSave:
+		s.conv.Place.Pending = &p
+		return s.showNextStep(ctx, stepPlaceLabel)
 	default: // placeDest
 		s.conv.Plan.To = &p
 		if s.conv.Place.Change {

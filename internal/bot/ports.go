@@ -112,6 +112,19 @@ const MaxScheduledTrips = 10
 // MaxScheduledTrips already.
 var ErrTooManyTrips = errors.New("too many scheduled trips")
 
+// ErrSamePlace is Store.ScheduleTrip refusing a trip that starts and ends at
+// the same place (core.SamePlace).
+var ErrSamePlace = errors.New("the trip starts and ends at the same place")
+
+// MaxSavedPlaces is the most places a user may save, not counting home.
+const MaxSavedPlaces = 10
+
+// Store.SavePlace's refusals.
+var (
+	ErrTooManyPlaces = errors.New("too many saved places") // the user has MaxSavedPlaces
+	ErrLabelTaken    = errors.New("label taken")           // by another saved place, ignoring case
+)
+
 // Store keeps users and their conversations, keyed by Telegram user ID.
 type Store interface {
 	// User returns the user; ok is false if there is none.
@@ -136,11 +149,22 @@ type Store interface {
 	// have passed.
 	Trip(ctx context.Context, telegramID, tripID int64) (t Trip, ok bool, err error)
 	// ScheduleTrip saves t as a scheduled trip and returns its ID. It returns
-	// ErrTooManyTrips if the user has MaxScheduledTrips still to leave. The
-	// user must exist.
+	// ErrTooManyTrips if the user has MaxScheduledTrips still to leave, and
+	// ErrSamePlace if it goes nowhere. The user must exist.
 	ScheduleTrip(ctx context.Context, telegramID int64, t Trip) (id int64, err error)
 	// CancelTrip cancels the user's trip tripID, which ends its alerts and
 	// rechecks. ok is false, and nothing changes, if it is not scheduled or
 	// not theirs.
 	CancelTrip(ctx context.Context, telegramID, tripID int64) (ok bool, err error)
+
+	// SavedPlaces returns the places the user saved, oldest first (UC10).
+	SavedPlaces(ctx context.Context, telegramID int64) ([]core.SavedPlace, error)
+	// SavePlace saves p under label and returns its ID, or ErrLabelTaken or
+	// ErrTooManyPlaces. The user must exist.
+	SavePlace(ctx context.Context, telegramID int64, label string, p core.Place) (id int64, err error)
+	// DeletePlace deletes the user's saved place placeID, unless trips that
+	// are scheduled or under way at now start or end there: it returns those,
+	// the soonest first, and keeps the place. A place already gone, or not
+	// theirs, is left as it is.
+	DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) (inUse []Trip, err error)
 }

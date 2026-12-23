@@ -271,6 +271,8 @@ func TestTrips(t *testing.T) {
 	assert.False(t, ok)
 	_, err = s.ScheduleTrip(ctx, 5, bot.Trip{From: bartley, To: oasis})
 	require.Error(t, err, "no user")
+	_, err = s.ScheduleTrip(ctx, 5, bot.Trip{From: bartley, To: bartley})
+	require.ErrorIs(t, err, bot.ErrSamePlace)
 
 	home := bartley
 	u := bot.NewUser(5, 50)

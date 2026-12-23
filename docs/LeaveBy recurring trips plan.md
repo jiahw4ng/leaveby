@@ -84,14 +84,14 @@ Every phase ends with its tests, its docs and `make check`. Each new step needs 
 
 ### Phase 2: Saved places and /places (section 6)
 Before the chooser, which lists saved places and reuses the label prompt.
-- [ ] `core.SamePlace` (section 7), `core.SavedPlace` and `core.Place.SavedID`
-- [ ] Migration 00003: `places.saved` and the unique label index. Existing rows use `label` for the place's name, so limit the index to saved rows
-- [ ] Store and MemStore: `SavedPlaces`, `SavePlace` (at most 10) and `DeletePlace` (refused while a trip uses the place)
-- [ ] `ScheduleTrip`: point at the saved place's row, and refuse the same start and destination
-- [ ] Bot: `place_label` step, with `uniseg` counting characters
-- [ ] Bot: /places with Change home, Add place and 🗑, and /home as an alias
-- [ ] Tests: labels (too long, empty, duplicate, emoji), adding, deleting, deleting a place in use
-- [ ] Docs: UC08, a new use case for managing places, data model
+- [x] `core.SamePlace` (section 7), `core.SavedPlace` and `core.Place.SavedID`
+- [x] Migration 00003: `places.saved_label` with a unique index, instead of a `places.saved` flag, since `label` already holds the place's name
+- [x] Store and MemStore: `SavedPlaces`, `SavePlace` (at most 10) and `DeletePlace` (refused while a trip uses the place)
+- [x] `ScheduleTrip`: point at the saved place's row, and refuse the same start and destination
+- [x] Bot: `place_label` step, with `uniseg` counting characters
+- [x] Bot: /places with Change home, Add place and 🗑, and /home as an alias
+- [x] Tests: labels (too long, empty, duplicate, emoji), adding, deleting, deleting a place in use
+- [x] Docs: UC08, a new use case for managing places, data model
 
 ### Phase 3: Start and destination chooser (sections 4 and 7)
 Before recurring trips, which use the same chooser.

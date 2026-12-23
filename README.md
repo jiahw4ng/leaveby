@@ -18,7 +18,7 @@ You can have up to 10 scheduled trips at a time.
 | --- | --- |
 | `/plan` | Find the latest time to leave, and set an alert |
 | `/trips` | See your trips until their arrival times, or cancel one before you leave |
-| `/home` | Change your home, where trips start by default |
+| `/places` | Change your home, where trips start by default, and save other places |
 | `/prefs` | Change transport modes, maximum walk, buffer, alert time and fare type |
 | `/cancel` | Stop what you are doing |
 

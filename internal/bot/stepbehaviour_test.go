@@ -33,6 +33,6 @@ func TestEveryStepHasABehaviour(t *testing.T) {
 	for name, step := range steps {
 		b := behaviourOf(step)
 		assert.NotNil(t, b.view, "%s has no view", name)
-		assert.NotNil(t, b.onButton, "%s has no onButton", name)
+		assert.True(t, b.onButton != nil || b.onInput != nil, "%s cannot be answered", name)
 	}
 }

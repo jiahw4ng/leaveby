@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 19, 2026
 
-Nine use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home and viewing scheduled trips.
+Ten use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home, viewing scheduled trips and managing saved places.
 
 - **System:** LeaveBy (LB), which tells a commuter the latest time to leave by public transport and alerts them before it passes.
 - **Primary actor:** User, a commuter who uses LB through its Telegram bot. LB shows results and sends alerts as Telegram messages.
@@ -522,7 +522,7 @@ flowchart TD
 
 **MSS:**
 
-1. User chooses to change home.
+1. User chooses to change home, from their places (UC10).
 2. LB shows the current home and requests the new home location, suggesting a Telegram location share for accuracy.
 3. LB performs UC07 Resolve Place.
 4. LB asks whether to replace the current home with the new place.
@@ -605,3 +605,51 @@ Use case ends.
   - Use case ends.
 - 4c. User taps "Back".
   - Use case resumes from step 2.
+
+## UC10 Manage places
+
+**System:** LeaveBy (LB)
+
+**Use case:** UC10 - Manage Places
+
+**Actor:** User
+
+**Preconditions:** None.
+
+**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted.
+
+**MSS:**
+
+1. User chooses to manage their places.
+2. LB shows home and the saved places, with buttons to change home, add a place and delete each saved place.
+3. User chooses to add a place.
+4. LB performs UC07 Resolve Place.
+5. LB requests a label of at most 20 characters, as the User sees them.
+6. User enters a label.
+7. LB saves the place under the label.
+8. Use case resumes from step 2.
+
+**Extensions:**
+
+- 3a. User chooses to change home.
+  - 3a1. LB performs UC08 Change Home.
+  - Use case ends.
+- 3b. User chooses to delete a saved place.
+  - 3b1. LB deletes the place.
+  - Use case resumes from step 2.
+- 3b1a. A trip that is scheduled or under way starts or ends at the place.
+  - 3b1a1. LB keeps the place, and names the trip and how many others use it.
+  - Use case resumes from step 2.
+- 3b1b. The place was deleted already.
+  - 3b1b1. LB says so.
+  - Use case resumes from step 2.
+- 3c. User already has 10 saved places.
+  - 3c1. LB says so and suggests deleting one.
+  - Use case resumes from step 2.
+- 6a. The label is empty or too long.
+  - Use case resumes from step 5.
+- 6b. The label is "Home" or another saved place's, ignoring case.
+  - 6b1. LB says so.
+  - Use case resumes from step 5.
+- \*a. At any time, User chooses to cancel.
+  - Use case ends.

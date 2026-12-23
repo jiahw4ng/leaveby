@@ -23,9 +23,10 @@ type Conversation struct {
 
 // Flows.
 const (
-	flowHome  = "set_home"  // /start and /home (UC08)
-	flowPlan  = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
-	flowPrefs = "prefs"     // /prefs (UC05)
+	flowHome   = "set_home"  // /start, and Change home on /places (UC08)
+	flowPlaces = "places"    // /places (UC10)
+	flowPlan   = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
+	flowPrefs  = "prefs"     // /prefs (UC05)
 )
 
 // Steps. What each one shows and does is its stepBehaviour (behaviourOf).
@@ -33,6 +34,8 @@ const (
 	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
 	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
 	stepPlaceConfirm = "place_confirm" // one place shown, Yes or No (UC07 3)
+	stepPlaces       = "places"        // home and saved places shown (UC10 2)
+	stepPlaceLabel   = "place_label"   // waiting for the label to save a place under (UC10 3a)
 	stepDay          = "day"           // arrival day picker
 	stepHour         = "hour"          // arrival hour picker
 	stepMinute       = "minute"        // arrival minute picker
@@ -49,11 +52,12 @@ const (
 	placeHome  = "home"
 	placeStart = "start"
 	placeDest  = "dest"
+	placeSave  = "save" // to save under a label (UC10)
 )
 
 // placeData is the place being resolved (UC07).
 type placeData struct {
-	For        string       `json:"for"` // placeHome, placeStart or placeDest
+	For        string       `json:"for"` // placeHome, placeStart, placeDest or placeSave
 	Candidates []core.Place `json:"candidates,omitempty"`
 	Pending    *core.Place  `json:"pending,omitempty"` // shown for confirmation
 	// Change is set when the place replaces the start or destination of a
@@ -102,22 +106,25 @@ type keptSafe struct {
 // Callback data. Telegram allows 64 bytes, so buttons carry short
 // references into the conversation (design: Buttons).
 const (
-	cbYes        = "yes"
-	cbNo         = "no"
-	cbBack       = "back"  // the time picker's previous step, or the route options
-	cbPick       = "pick"  // pick:<index> or pick:none
-	cbPickNone   = "none"  // the value of pick:none
-	cbDay        = "day"   // day:0 today, day:1 tomorrow
-	cbHour       = "hr"    // hr:<0-23>
-	cbMinute     = "min"   // min:<00-50>
-	cbOption     = "opt"   // opt:<index>
-	cbStartElse  = "start" // start somewhere other than home (UC01 1b)
-	cbStartHome  = "home"  // start from home again, when changing the start
-	cbChangeFrom = "from"  // change the start, from the route options
-	cbChangeTo   = "to"    // change the destination, from the route options
-	cbChangeTime = "when"  // change the arrival time, from the route options
-	cbAlert      = "alert" // set an alert for the chosen route (UC02)
-	cbPref       = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
+	cbYes         = "yes"
+	cbNo          = "no"
+	cbBack        = "back"    // the time picker's previous step, or the route options
+	cbPick        = "pick"    // pick:<index> or pick:none
+	cbPickNone    = "none"    // the value of pick:none
+	cbDay         = "day"     // day:0 today, day:1 tomorrow
+	cbHour        = "hr"      // hr:<0-23>
+	cbMinute      = "min"     // min:<00-50>
+	cbOption      = "opt"     // opt:<index>
+	cbStartElse   = "start"   // start somewhere other than home (UC01 1b)
+	cbStartHome   = "home"    // start from home again, when changing the start
+	cbChangeFrom  = "from"    // change the start, from the route options
+	cbChangeTo    = "to"      // change the destination, from the route options
+	cbChangeTime  = "when"    // change the arrival time, from the route options
+	cbPlaceHome   = "sethome" // set or change home, from the saved places
+	cbPlaceAdd    = "add"     // save another place
+	cbPlaceDelete = "del"     // del:<place ID>
+	cbAlert       = "alert"   // set an alert for the chosen route (UC02)
+	cbPref        = "pref"    // pref:<field>[:<value>], see prefs.go (UC05)
 	// trip:<trip ID>:<action>, or trip:list. These belong to the user's
 	// trips, not the current flow, so they work at any time (UC09).
 	cbTrip       = "trip"

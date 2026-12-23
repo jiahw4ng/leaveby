@@ -57,6 +57,11 @@ func (s *session) alertConfirmButton(ctx context.Context, key, _ string) (bool, 
 			s.end()
 			return true, err
 		}
+		if errors.Is(err, ErrSamePlace) {
+			err := s.answer(ctx, textSamePlace)
+			s.end()
+			return true, err
+		}
 		if err != nil {
 			return true, err
 		}

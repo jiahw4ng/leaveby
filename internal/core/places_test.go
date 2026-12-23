@@ -114,3 +114,24 @@ func TestNarrowPlaces_ExactMatchSurvivesNearbyEarlierMatch(t *testing.T) {
 	require.Equal(t, woodlandsCheckpoint[5], got[0])
 	require.NotContains(t, names(got), "BLK C (WOODLANDS CHECKPOINT)", "the same place as the exact match")
 }
+
+func TestSamePlace(t *testing.T) {
+	a := core.Place{Name: "A", LatLng: core.LatLng{Lat: 1.3, Lng: 103.8}}
+	near, far := a, a
+	near.LatLng.Lat += 0.0001 // 11 m
+	far.LatLng.Lat += 0.0003  // 33 m
+	for name, tc := range map[string]struct {
+		a, b core.Place
+		want bool
+	}{
+		"within 20 m":            {a, near, true},
+		"further":                {a, far, false},
+		"one saved place":        {core.Place{SavedID: 1, LatLng: a.LatLng}, core.Place{SavedID: 1, LatLng: far.LatLng}, true},
+		"two saved places":       {core.Place{SavedID: 1, LatLng: a.LatLng}, core.Place{SavedID: 2, LatLng: far.LatLng}, false},
+		"neither saved, far off": {core.Place{LatLng: a.LatLng}, core.Place{LatLng: far.LatLng}, false},
+	} {
+		if got := core.SamePlace(tc.a, tc.b); got != tc.want {
+			t.Errorf("%s: SamePlace = %t, want %t", name, got, tc.want)
+		}
+	}
+}

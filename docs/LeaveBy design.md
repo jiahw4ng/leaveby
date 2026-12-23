@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 16, 2026
 
-LeaveBy is a single Go service that runs a Telegram bot, stores user data in Postgres, and rechecks each user's scheduled trips with live LTA data until their latest departures pass. This document covers the MVP: use cases UC01-UC05 and UC07-UC09. UC06 (sheltered routes) is a future idea and is out of scope.
+LeaveBy is a single Go service that runs a Telegram bot, stores user data in Postgres, and rechecks each user's scheduled trips with live LTA data until their latest departures pass. This document covers the MVP: use cases UC01-UC05 and UC07-UC10. UC06 (sheltered routes) is a future idea and is out of scope.
 
 ## Overview
 
@@ -99,7 +99,7 @@ migrations/              goose SQL migrations, embedded and applied by store.Ope
 | transitdata | Matches Google's stops to LTA bus stop and station codes; lists stops passed | core types; embedded CSVs |
 | onemap | Place search and reverse geocode against OneMap; manages the OneMap token | net/http, TokenStore interface |
 | lta | Implements BusArrivals and TrainAlerts against DataMall | net/http |
-| bot | UC01, UC02, UC04, UC05, UC07, UC08, UC09 flows and buttons | core, store, onemap search, a Sender interface |
+| bot | UC01, UC02, UC04, UC05, UC07, UC08, UC09, UC10 flows and buttons | core, store, onemap search, a Sender interface |
 | telegram | Long polling, converting updates, sending and editing messages, answering button taps | go-telegram/bot, bot |
 | jobs | UC03 rechecks and alert messages | core, store, Telegram client |
 | store | Users, places, trips, trip checks, conversations, API tokens; implements TokenStore | pgx |
@@ -369,13 +369,17 @@ CREATE TABLE users (
 CREATE TABLE places (
     id           bigserial PRIMARY KEY,
     user_id      bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    label        text,
+    label        text,                      -- the place's name
+    saved_label  text,                      -- the user's own name for it, e.g. 'Work'; NULL unless saved (UC10)
     lat          double precision NOT NULL,
     lng          double precision NOT NULL,
     address      text,
     postal_code  text,
     created_at   timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX places_user_saved_label
+    ON places (user_id, lower(saved_label)) WHERE saved_label IS NOT NULL;
 
 ALTER TABLE users
     ADD CONSTRAINT users_home_place_fk
@@ -436,6 +440,7 @@ Notes:
 
 - **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before `/plan`.
 - **users.lead\_minutes:** `bot.User.LeadMin`, not part of `core.Prefs`, since routing does not use it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
+- **places.saved\_label:** set on a saved place, at most 10 per user (`bot.MaxSavedPlaces`). A trip from or to a saved place points at that row, so `DeletePlace` can refuse while a trip uses it. Deleting only clears the label, since past trips may refer to the row.
 - **trips.alert\_at:** latest departure minus `users.lead_minutes`, recomputed whenever either changes.
 - **trips.status:** `scheduled` while alerts are active. It becomes `on_the_way`, `cancelled` or `missed` from the user's buttons, and `expired` once the latest departure passes. Past trips are kept.
 - **trip\_checks:** one row per recheck. This records how the latest departure moved, which supports the accuracy measurement for the portfolio write-up.
@@ -514,7 +519,7 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 | `/start` | Register the user, then run UC08 to set their home |
 | `/plan` | UC01 Find Latest Departure, optionally followed by UC02 Set Up Trip Alert. Runs UC08 first if the user has no home |
 | `/trips` | UC09 View Scheduled Trips: a list, then one trip with Cancel trip and Missed it buttons |
-| `/home` | UC08 Change Home |
+| `/places` | UC10 Manage Places, and from there UC08 Change Home. `/home` is its older name: it still works but is not in the menu |
 | `/prefs` | UC05 Set Route Preferences |
 | `/cancel` | Leave the current conversation flow |
 
@@ -552,6 +557,8 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Place candidate (UC07) | `pick:<index>` | candidates stored in `conversations.data` |
 | None of these | `pick:none` | none |
 | Route option (UC01) | `opt:<index>` | options stored in `conversations.data` |
+| Set or change home, Add place (UC10) | `sethome`, `add` | none |
+| Delete a saved place (UC10) | `del:<place id>` | `places` |
 | Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data` |
 | Yes / No | `yes`, `no` | the current conversation step: confirm a place, set an alert, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |

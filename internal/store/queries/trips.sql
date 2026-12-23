@@ -35,8 +35,26 @@ JOIN places d ON d.id = t.dest_place_id
 WHERE u.telegram_user_id = sqlc.arg(telegram_user_id) AND t.id = sqlc.arg(trip_id)
   AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL;
 
--- LockUser makes other transactions saving a trip for the user wait for this
--- one, so two at once cannot pass the limit CountTripsToCome checks.
+-- ListTripsUsingPlace is the user's upcoming trips that start or end at one
+-- of their places.
+-- name: ListTripsUsingPlace :many
+SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE u.telegram_user_id = sqlc.arg(telegram_user_id) AND t.arrive_by > sqlc.arg(now)
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+  AND (t.origin_place_id = sqlc.arg(place_id) OR t.dest_place_id = sqlc.arg(place_id))
+ORDER BY t.latest_departure, t.id;
+
+-- LockUser makes other transactions that save a trip or place for the user, or
+-- delete a place, wait for this one, so what it checked first still holds.
 -- name: LockUser :exec
 SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE;
 

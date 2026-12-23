@@ -164,10 +164,17 @@ func (h *harness) inFlow() bool {
 	return ok
 }
 
-// setHome goes through /home with Bartley, confirming it.
+// changeHome opens /places and taps Set home, or Change home.
+func (h *harness) changeHome() {
+	h.t.Helper()
+	h.command("places")
+	h.tap(h.labels()[0])
+}
+
+// setHome goes through /places with Bartley, confirming it.
 func (h *harness) setHome() {
 	h.t.Helper()
-	h.command("home")
+	h.changeHome()
 	h.text("bartley mrt")
 	h.tap("Yes")
 }

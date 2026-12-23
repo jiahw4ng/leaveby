@@ -15,7 +15,8 @@ type stepBehaviour struct {
 	view func(*session) Message
 	// onButton handles a tap on the step's message, whose callback data is
 	// key:value. It returns false for data that is not one of the step's
-	// buttons, which is then refused as expired. Every step has one.
+	// buttons, which is then refused as expired. nil means the step has no
+	// buttons, and must have onInput.
 	onButton func(s *session, ctx context.Context, key, value string) (handled bool, err error)
 	// onInput handles typed text, or a shared location if loc is not nil.
 	// nil means the step is answered by its buttons only, and the user is
@@ -38,6 +39,10 @@ func behaviourOf(step string) stepBehaviour {
 		return placePickBehaviour()
 	case stepPlaceConfirm:
 		return placeConfirmBehaviour()
+	case stepPlaces:
+		return placesBehaviour()
+	case stepPlaceLabel:
+		return placeLabelBehaviour()
 	case stepDay:
 		return dayBehaviour()
 	case stepHour:

@@ -10,7 +10,7 @@ import (
 func TestCommand_UnknownShowsHelp(t *testing.T) {
 	h := newHarness(t)
 	h.command("frobnicate")
-	requireContains(t, h.last(), "/plan", "/home", "/cancel")
+	requireContains(t, h.last(), "/plan", "/places", "/cancel")
 }
 
 func TestText_OutsideAFlowShowsHelp(t *testing.T) {
@@ -33,7 +33,7 @@ func TestText_DuringPickerAsksForButtons(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	h := newHarness(t)
-	h.command("home")
+	h.changeHome()
 	h.text("bartley mrt")
 	confirm := h.sender.count()
 	h.command("cancel")
@@ -47,7 +47,7 @@ func TestCancel(t *testing.T) {
 
 func TestButton_StaleTapIsRefused(t *testing.T) {
 	h := newHarness(t)
-	h.command("home")
+	h.changeHome()
 	h.text("bartley mrt")
 	confirm := h.sender.count()
 	yes, _ := h.sender.button(confirm, "Yes")
@@ -83,7 +83,7 @@ func TestConversationSurvivesTheStore(t *testing.T) {
 
 func TestHandle_FailureResetsTheFlow(t *testing.T) {
 	h := newHarness(t)
-	h.command("home")
+	h.changeHome()
 	h.places.panics = true
 	h.text("bartley mrt")
 	requireContains(t, h.last(), "Sorry, something went wrong")
@@ -111,7 +111,7 @@ func TestTaps_EditInsteadOfSending(t *testing.T) {
 
 func TestTaps_PlaceCandidatesEditInPlace(t *testing.T) {
 	h := newHarness(t)
-	h.command("home")
+	h.changeHome()
 	h.text("tampines")
 	sent := h.sender.count()
 	h.tap("None of these")

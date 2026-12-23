@@ -22,7 +22,7 @@ const (
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
 		"/plan – find the latest time to leave\n" +
 		"/trips – see or cancel your scheduled trips\n" +
-		"/home – change your home\n" +
+		"/places – your home and saved places\n" +
 		"/prefs – change your route and alert settings\n" +
 		"/cancel – stop what you're doing"
 	textCancelled       = "Cancelled."
@@ -48,7 +48,11 @@ const (
 	textDeparturePassed = "That departure has passed. Use /plan to plan again."
 	textNoAlert         = "OK, no alert set."
 	textNoTrip          = "You have no scheduled trips. Use /plan to plan one, then set an alert."
+	textSamePlace       = "That trip starts and ends at the same place. Use /plan to plan another."
 	textTripOver        = "This trip is no longer scheduled."
+
+	textAskSave   = "Which place do you want to save? Send a place name, postal code or address, or share a location."
+	textPlaceGone = "That place was removed."
 
 	textPrefsUnchanged = "OK, your preferences are unchanged."
 	textOneModeOn      = "At least one mode must stay on."
@@ -76,7 +80,7 @@ func placeBlock(p core.Place) string {
 
 func welcomeBackText(home core.Place) string {
 	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/home – change your home\n/prefs – change your settings"
+		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/places – your home and saved places\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -118,6 +122,8 @@ func confirmPlaceText(purpose string, p core.Place, home *core.Place) string {
 		q = "Set this as your home?"
 	case purpose == placeStart:
 		q = "Start from here?"
+	case purpose == placeSave:
+		q = "Save this place?"
 	default:
 		q = "Is this where you're going?"
 	}
@@ -134,7 +140,7 @@ func rejectedPlaceText(purpose string, p core.Place) string {
 }
 
 // candidatesText lists the places to pick from, for purpose (placeHome,
-// placeStart or placeDest). more says that others matched too, so the place
+// placeStart, placeDest or placeSave). more says that others matched too, so the place
 // meant may be missing.
 func candidatesText(purpose string, cands []core.Place, more bool) string {
 	var b strings.Builder
@@ -149,12 +155,61 @@ func candidatesText(purpose string, cands []core.Place, more bool) string {
 			meant = "Your home"
 		case placeStart:
 			meant = "Your starting point"
+		case placeSave:
+			meant = "Your place"
 		}
 		b.WriteString("\n\n")
 		b.WriteString(meant)
 		b.WriteString(" not here? Send a fuller name, a street name or a postal code.")
 	}
 	return b.String()
+}
+
+// placesText lists home and the saved places (UC10 2).
+func placesText(home *core.Place, page placesPage) string {
+	var b strings.Builder
+	if page.note != "" {
+		b.WriteString(page.note + "\n\n")
+	}
+	b.WriteString("Your places\n\n🏠 <b>" + homeLabel + "</b>\n")
+	if home == nil {
+		b.WriteString("Not set yet")
+	} else {
+		b.WriteString(placeName(*home))
+	}
+	for _, p := range page.saved {
+		b.WriteString("\n\n📍 <b>" + esc(p.Label) + "</b>\n" + placeName(p.Place))
+	}
+	if len(page.saved) > 0 {
+		b.WriteString("\n\nTap 🗑 to delete a place.")
+	}
+	return b.String()
+}
+
+// askLabelText asks for the label to save p under (UC10 3a).
+func askLabelText(p core.Place) string {
+	return fmt.Sprintf("Enter a label for this location: <b>%s</b>. Keep it within %d characters (emojis allowed).", placeName(p), maxLabel)
+}
+
+func labelTakenText(label string) string {
+	return "You already have a place called <b>" + esc(label) + "</b>."
+}
+
+func placeSavedText(label string) string { return "Saved <b>" + esc(label) + "</b>." }
+
+func tooManyPlacesText() string {
+	return fmt.Sprintf("You already have %d saved places, the most I can keep. Delete one first.", MaxSavedPlaces)
+}
+
+// placeInUseText refuses to delete p, naming the trips that use it.
+func placeInUseText(p core.SavedPlace, trips []Trip, now time.Time) string {
+	t, them := trips[0], "it"
+	used := fmt.Sprintf("your trip to <b>%s</b> by %s %s", placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
+	if n := len(trips) - 1; n > 0 {
+		used += fmt.Sprintf(" and %d other %s", n, lo.Ternary(n == 1, "trip", "trips"))
+		them = "them"
+	}
+	return fmt.Sprintf("<b>%s</b> is used by %s. Cancel %s with /trips first, or wait until the arrival time.", esc(p.Label), used, them)
 }
 
 func homeSetText(p core.Place, planning bool) string {

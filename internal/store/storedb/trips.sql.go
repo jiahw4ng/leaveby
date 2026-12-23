@@ -293,6 +293,93 @@ func (q *Queries) InsertTripCheck(ctx context.Context, arg InsertTripCheckParams
 	return err
 }
 
+const listTripsUsingPlace = `-- name: ListTripsUsingPlace :many
+SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
+       t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
+       o.address AS from_address, o.postal_code AS from_postal_code,
+       d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
+       d.address AS to_address, d.postal_code AS to_postal_code
+FROM trips t
+JOIN users u ON u.id = t.user_id
+JOIN places o ON o.id = t.origin_place_id
+JOIN places d ON d.id = t.dest_place_id
+WHERE u.telegram_user_id = $1 AND t.arrive_by > $2
+  AND t.status IN ('scheduled', 'expired') AND t.fallback_sent_at IS NULL
+  AND (t.origin_place_id = $3 OR t.dest_place_id = $3)
+ORDER BY t.latest_departure, t.id
+`
+
+type ListTripsUsingPlaceParams struct {
+	TelegramUserID int64
+	Now            time.Time
+	PlaceID        int64
+}
+
+type ListTripsUsingPlaceRow struct {
+	ID              int64
+	ArriveBy        time.Time
+	RouteKey        string
+	LatestDeparture time.Time
+	SafeDeparture   *time.Time
+	FirstBoardAt    time.Time
+	BoardDeadline   *time.Time
+	RailStations    []string
+	AlertAt         time.Time
+	FromLabel       *string
+	FromLat         float64
+	FromLng         float64
+	FromAddress     *string
+	FromPostalCode  *string
+	ToLabel         *string
+	ToLat           float64
+	ToLng           float64
+	ToAddress       *string
+	ToPostalCode    *string
+}
+
+// ListTripsUsingPlace is the user's upcoming trips that start or end at one
+// of their places.
+func (q *Queries) ListTripsUsingPlace(ctx context.Context, arg ListTripsUsingPlaceParams) ([]ListTripsUsingPlaceRow, error) {
+	rows, err := q.db.Query(ctx, listTripsUsingPlace, arg.TelegramUserID, arg.Now, arg.PlaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTripsUsingPlaceRow
+	for rows.Next() {
+		var i ListTripsUsingPlaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ArriveBy,
+			&i.RouteKey,
+			&i.LatestDeparture,
+			&i.SafeDeparture,
+			&i.FirstBoardAt,
+			&i.BoardDeadline,
+			&i.RailStations,
+			&i.AlertAt,
+			&i.FromLabel,
+			&i.FromLat,
+			&i.FromLng,
+			&i.FromAddress,
+			&i.FromPostalCode,
+			&i.ToLabel,
+			&i.ToLat,
+			&i.ToLng,
+			&i.ToAddress,
+			&i.ToPostalCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUpcomingTrips = `-- name: ListUpcomingTrips :many
 
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
@@ -386,8 +473,8 @@ const lockUser = `-- name: LockUser :exec
 SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
-// LockUser makes other transactions saving a trip for the user wait for this
-// one, so two at once cannot pass the limit CountTripsToCome checks.
+// LockUser makes other transactions that save a trip or place for the user, or
+// delete a place, wait for this one, so what it checked first still holds.
 func (q *Queries) LockUser(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, lockUser, id)
 	return err

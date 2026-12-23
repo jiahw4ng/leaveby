@@ -5,7 +5,7 @@
 //
 // The files: bot.go dispatches updates, stepbehaviour.go looks up what each
 // step of a flow shows and does, place.go resolves places (UC07,
-// UC08), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
+// UC08), savedplaces.go runs /places (UC10), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
 // time picker, trip.go sets a trip's alert (UC02) and lists, shows or cancels
 // trips (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
 // trip's messages (UC03), mapview.go gives the route map its route, and
@@ -30,7 +30,7 @@ import (
 // replaces the current flow.
 type command struct {
 	name        string
-	description string
+	description string // empty keeps the command out of the menu
 	run         func(*session, context.Context) error
 }
 
@@ -38,7 +38,8 @@ var commands = []command{
 	{"start", "Welcome", (*session).start},
 	{"plan", "Find the latest time to leave", (*session).startPlan},
 	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
-	{"home", "Change your home", (*session).startHome},
+	{"places", "Your home and saved places", (*session).startPlaces},
+	{"home", "", (*session).startPlaces}, // the older name of /places
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
 	{"cancel", "Stop what you are doing", (*session).cancel},
 }
@@ -48,8 +49,8 @@ type MenuItem struct{ Name, Description string }
 
 // Menu lists the commands for Telegram's menu, in order.
 func Menu() []MenuItem {
-	return lo.Map(commands, func(c command, _ int) MenuItem {
-		return MenuItem{c.name, c.description}
+	return lo.FilterMap(commands, func(c command, _ int) (MenuItem, bool) {
+		return MenuItem{c.name, c.description}, c.description != ""
 	})
 }
 
@@ -139,6 +140,8 @@ type session struct {
 	user User
 	conv Conversation
 	tap  tapped
+	// places is what stepPlaces shows, set just before it is shown.
+	places placesPage
 }
 
 // tapped is the message whose button was tapped. A tap only edits: what the

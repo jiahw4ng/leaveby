@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/samber/lo"
+
+	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
 // MemStore is an in-memory Store, for tests; the bot runs on internal/store.
@@ -24,13 +27,14 @@ type MemStore struct {
 	mu     sync.Mutex
 	users  map[int64]User
 	convs  map[int64]savedConv
-	trips  map[int64][]Trip // trips not cancelled, by Telegram user ID
+	trips  map[int64][]Trip            // trips not cancelled, by Telegram user ID
+	places map[int64][]core.SavedPlace // by Telegram user ID
 	lastID int64
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64][]Trip{}}
+	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64][]Trip{}, places: map[int64][]core.SavedPlace{}}
 }
 
 type savedConv struct {
@@ -100,9 +104,13 @@ func (s *MemStore) DeleteIdleConversations(_ context.Context, cutoff time.Time) 
 func (s *MemStore) UpcomingTrips(_ context.Context, telegramID int64, now time.Time) ([]Trip, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.upcoming(telegramID, now), nil
+}
+
+func (s *MemStore) upcoming(telegramID int64, now time.Time) []Trip {
 	trips := lo.FilterMap(s.trips[telegramID], func(t Trip, _ int) (Trip, bool) { return copyTrip(t), t.ArriveBy.After(now) })
 	slices.SortStableFunc(trips, func(a, b Trip) int { return a.Plan.LatestDeparture.Compare(b.Plan.LatestDeparture) })
-	return trips, nil
+	return trips
 }
 
 func (s *MemStore) Trip(_ context.Context, telegramID, tripID int64) (Trip, bool, error) {
@@ -117,6 +125,9 @@ func (s *MemStore) ScheduleTrip(_ context.Context, telegramID int64, t Trip) (in
 	defer s.mu.Unlock()
 	if _, ok := s.users[telegramID]; !ok {
 		return 0, fmt.Errorf("no user with Telegram ID %d", telegramID)
+	}
+	if core.SamePlace(t.From, t.To) {
+		return 0, ErrSamePlace
 	}
 	now := s.now()
 	if lo.CountBy(s.trips[telegramID], func(t Trip) bool { return t.Plan.LatestDeparture.After(now) }) >= MaxScheduledTrips {
@@ -135,6 +146,44 @@ func (s *MemStore) CancelTrip(_ context.Context, telegramID, tripID int64) (bool
 	left := lo.Reject(trips, func(t Trip, _ int) bool { return t.ID == tripID })
 	s.trips[telegramID] = left
 	return len(left) < len(trips), nil
+}
+
+func (s *MemStore) SavedPlaces(_ context.Context, telegramID int64) ([]core.SavedPlace, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.places[telegramID]), nil
+}
+
+func (s *MemStore) SavePlace(_ context.Context, telegramID int64, label string, p core.Place) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.users[telegramID]; !ok {
+		return 0, fmt.Errorf("no user with Telegram ID %d", telegramID)
+	}
+	saved := s.places[telegramID]
+	if lo.ContainsBy(saved, func(o core.SavedPlace) bool { return strings.EqualFold(o.Label, label) }) {
+		return 0, ErrLabelTaken
+	}
+	if len(saved) >= MaxSavedPlaces {
+		return 0, ErrTooManyPlaces
+	}
+	s.lastID++
+	p.SavedID = s.lastID
+	s.places[telegramID] = append(saved, core.SavedPlace{ID: s.lastID, Label: label, Place: p})
+	return s.lastID, nil
+}
+
+func (s *MemStore) DeletePlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	inUse := lo.Filter(s.upcoming(telegramID, now), func(t Trip, _ int) bool {
+		return t.From.SavedID == placeID || t.To.SavedID == placeID
+	})
+	if len(inUse) > 0 {
+		return inUse, nil
+	}
+	s.places[telegramID] = lo.Reject(s.places[telegramID], func(p core.SavedPlace, _ int) bool { return p.ID == placeID })
+	return nil, nil
 }
 
 func (s *MemStore) now() time.Time {

@@ -57,9 +57,12 @@ func trip(r storedb.GetTripRow) bot.Trip {
 }
 
 // ScheduleTrip saves t with its RecheckTrip job, in one transaction, or
-// returns bot.ErrTooManyTrips. A place equal to the user's home reuses the
-// home's row; others get new rows.
+// returns bot.ErrTooManyTrips or bot.ErrSamePlace. A saved place keeps its
+// row, and one equal to the user's home reuses the home's; others get new rows.
 func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) (int64, error) {
+	if core.SamePlace(t.From, t.To) {
+		return 0, bot.ErrSamePlace
+	}
 	var id int64
 	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
 		u, err := q.GetUser(ctx, telegramID)
@@ -77,6 +80,16 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 			return bot.ErrTooManyTrips
 		}
 		placeID := func(p core.Place) (int64, error) {
+			if p.SavedID != 0 {
+				// Deleted since it was chosen, its row is still the place.
+				ok, err := q.UserHasPlace(ctx, storedb.UserHasPlaceParams{ID: p.SavedID, UserID: u.ID})
+				if err != nil {
+					return 0, err
+				}
+				if ok {
+					return p.SavedID, nil
+				}
+			}
 			if u.HomePlaceID != nil && u.HomeLat != nil && u.HomeLng != nil &&
 				place(u.HomeLabel, *u.HomeLat, *u.HomeLng, u.HomeAddress, u.HomePostalCode) == p {
 				return *u.HomePlaceID, nil

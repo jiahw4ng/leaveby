@@ -9,10 +9,27 @@ type Place struct {
 	Address    string `json:"address,omitempty"`
 	PostalCode string `json:"postal_code,omitempty"`
 	LatLng     LatLng `json:"lat_lng"`
+	// SavedID is the SavedPlace this is, or 0.
+	SavedID int64 `json:"saved_id,omitempty"`
+}
+
+// SavedPlace is a place the user saved under a label, such as "Work" (UC10).
+// Its Place's SavedID is ID.
+type SavedPlace struct {
+	ID    int64
+	Label string
+	Place Place
+}
+
+// SamePlace reports whether a and b are one place: the same saved place, or
+// points within 20 m, too close for a trip between them.
+func SamePlace(a, b Place) bool {
+	return a.SavedID != 0 && a.SavedID == b.SavedID || DistanceM(a.LatLng, b.LatLng) < samePlaceM
 }
 
 const (
-	// samePlaceM: matches closer than this are the same place listed twice.
+	// samePlaceM: places closer than this are one place, listed or picked
+	// twice.
 	samePlaceM = 20
 	// sameStationM: a station's per-line entries can be this far apart
 	// (Serangoon's CC13 and NE12 are about 120 m apart, and its general

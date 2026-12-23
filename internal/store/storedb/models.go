@@ -32,6 +32,7 @@ type Place struct {
 	Address    *string
 	PostalCode *string
 	CreatedAt  time.Time
+	SavedLabel *string
 }
 
 type Trip struct {

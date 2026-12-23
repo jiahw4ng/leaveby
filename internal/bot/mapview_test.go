@@ -80,7 +80,7 @@ func TestMap_NoRouteOnceTheMessageMovesOn(t *testing.T) {
 	require.False(t, ok, "back at the options")
 
 	h.tap("1")
-	h.command("home")
+	h.changeHome()
 	_, ok = h.chosenRoute(id)
 	require.False(t, ok, "another flow")
 
