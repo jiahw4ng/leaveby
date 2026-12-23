@@ -350,14 +350,60 @@ func TestWork_FailedCheckRecordIsNotFatal(t *testing.T) {
 	assert.Len(t, h.sender.sent, 1)
 }
 
+// replan plans the trip again, to leave at leave, as a moved place does.
+func (h *harness) replan(leave time.Time) func() {
+	return func() {
+		h.update(func(tr *jobs.Trip) {
+			tr.Version++
+			tr.Plan = core.TripPlan{RouteKey: "BUS:10:75009>75019", LatestDeparture: leave, FirstBoardAt: leave}
+			tr.Trip.AlertAt = tr.AlertAt()
+			tr.AlertSentAt, tr.AlertMessageID, tr.LeaveNowSentAt = time.Time{}, 0, time.Time{}
+		})
+	}
+}
+
+func TestWork_ReplannedDuringTheRecheckStartsOver(t *testing.T) {
+	for name, outcome := range map[string]core.RecheckOutcome{
+		"unchanged": core.Unchanged, "rerouted": core.Rerouted, "nothing on time": core.NoOnTime,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, at(12, 2)) // the old alert is due
+			h.re.result = &core.RecheckResult{Outcome: outcome, Plan: newTrip().Plan}
+			h.re.during = h.replan(at(14, 0))
+			assert.Equal(t, at(12, 2), h.runAt(12, 2), "runs again at once")
+			assert.Empty(t, h.sender.sent, "nothing about the old plan")
+			assert.Equal(t, "BUS:10:75009>75019", h.trip().Plan.RouteKey)
+			assert.Equal(t, jobs.StatusScheduled, h.trip().Status)
+
+			assert.Equal(t, at(13, 30), h.runAt(12, 2), "waits for the new times")
+		})
+	}
+}
+
+func TestWork_ReplannedDuringTheSendAlertsAgain(t *testing.T) {
+	h := newHarness(t, at(12, 2))
+	h.sender.during = h.replan(at(12, 10))
+	assert.Equal(t, at(12, 2), h.runAt(12, 2), "runs again at once")
+	assert.True(t, h.trip().AlertSentAt.IsZero(), "the alert sent was for the old plan")
+	h.runAt(12, 2)
+	require.Len(t, h.sender.sent, 2)
+	assert.Contains(t, h.sender.sent[1].msg.Text, "Leave by 12:10")
+	assert.False(t, h.trip().AlertSentAt.IsZero())
+}
+
 // fakeRechecker returns result, or the plan unchanged.
 type fakeRechecker struct {
 	result *core.RecheckResult
 	inputs []core.RecheckInput
+	during func() // run once, during the next recheck
 }
 
 func (f *fakeRechecker) Recheck(_ context.Context, in core.RecheckInput) core.RecheckResult {
 	f.inputs = append(f.inputs, in)
+	if f.during != nil {
+		f.during()
+		f.during = nil
+	}
 	if f.result != nil {
 		return *f.result
 	}
@@ -377,16 +423,20 @@ func (f *fakeStore) TripForRecheck(_ context.Context, id int64) (jobs.Trip, bool
 	return t, ok, nil
 }
 
-func (f *fakeStore) change(id int64, fn func(*jobs.Trip)) {
+// change applies fn to the trip, if version is still the trip's.
+func (f *fakeStore) change(id int64, version int, fn func(*jobs.Trip)) error {
 	t := f.trips[id]
+	if t.Version != version {
+		return jobs.ErrTripReplanned
+	}
 	fn(&t)
 	f.trips[id] = t
+	return nil
 }
 
-func (f *fakeStore) UpdateTripPlan(_ context.Context, id int64, p core.TripPlan, alertAt time.Time) error {
-	f.change(id, func(t *jobs.Trip) { t.Plan, t.Trip.AlertAt = p, alertAt })
+func (f *fakeStore) UpdateTripPlan(_ context.Context, id int64, version int, p core.TripPlan, alertAt time.Time) error {
 	f.alertAt = alertAt
-	return nil
+	return f.change(id, version, func(t *jobs.Trip) { t.Plan, t.Trip.AlertAt = p, alertAt })
 }
 
 func (f *fakeStore) RecordCheck(_ context.Context, _ int64, c jobs.Check) error {
@@ -397,27 +447,23 @@ func (f *fakeStore) RecordCheck(_ context.Context, _ int64, c jobs.Check) error 
 	return nil
 }
 
-func (f *fakeStore) MarkAlertSent(_ context.Context, id int64, messageID int, at time.Time) error {
+func (f *fakeStore) MarkAlertSent(_ context.Context, id int64, version int, messageID int, at time.Time) error {
 	if f.failMark {
 		return errors.New("database down")
 	}
-	f.change(id, func(t *jobs.Trip) { t.AlertSentAt, t.AlertMessageID = at, messageID })
-	return nil
+	return f.change(id, version, func(t *jobs.Trip) { t.AlertSentAt, t.AlertMessageID = at, messageID })
 }
 
-func (f *fakeStore) MarkLeaveNowSent(_ context.Context, id int64, at time.Time) error {
-	f.change(id, func(t *jobs.Trip) { t.LeaveNowSentAt = at })
-	return nil
+func (f *fakeStore) MarkLeaveNowSent(_ context.Context, id int64, version int, at time.Time) error {
+	return f.change(id, version, func(t *jobs.Trip) { t.LeaveNowSentAt = at })
 }
 
-func (f *fakeStore) MarkFallbackSent(_ context.Context, id int64, at time.Time) error {
-	f.change(id, func(t *jobs.Trip) { t.FallbackSentAt = at })
-	return nil
+func (f *fakeStore) MarkFallbackSent(_ context.Context, id int64, version int, at time.Time) error {
+	return f.change(id, version, func(t *jobs.Trip) { t.FallbackSentAt = at })
 }
 
-func (f *fakeStore) ExpireTrip(_ context.Context, id int64) error {
-	f.change(id, func(t *jobs.Trip) { t.Status = "expired" })
-	return nil
+func (f *fakeStore) ExpireTrip(_ context.Context, id int64, version int) error {
+	return f.change(id, version, func(t *jobs.Trip) { t.Status = "expired" })
 }
 
 type sent struct {
@@ -431,9 +477,10 @@ type edit struct {
 }
 
 type fakeSender struct {
-	sent  []sent
-	edits []edit
-	fail  bool
+	during func() // run once, during the next send
+	sent   []sent
+	edits  []edit
+	fail   bool
 }
 
 func (f *fakeSender) Send(_ context.Context, chat int64, m bot.Message) (int, error) {
@@ -441,6 +488,10 @@ func (f *fakeSender) Send(_ context.Context, chat int64, m bot.Message) (int, er
 		return 0, errors.New("telegram down")
 	}
 	f.sent = append(f.sent, sent{chat, m})
+	if f.during != nil {
+		f.during()
+		f.during = nil
+	}
 	return len(f.sent), nil
 }
 

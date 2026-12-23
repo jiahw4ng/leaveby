@@ -104,7 +104,7 @@ func TestDeletePlace_InUse(t *testing.T) {
 	assert.Equal(t, []int64{sooner, later}, using(now))
 	_, err = s.CancelTrip(ctx, 5, sooner)
 	require.NoError(t, err)
-	require.NoError(t, s.ExpireTrip(ctx, later))
+	require.NoError(t, s.ExpireTrip(ctx, later, 0))
 	assert.Equal(t, []int64{later}, using(now.Add(150*time.Minute)), "under way")
 	saved, err := s.SavedPlaces(ctx, 5)
 	require.NoError(t, err)
@@ -207,8 +207,8 @@ func TestMovePlace(t *testing.T) {
 	elsewhere := schedule(core.Place{Name: "X", LatLng: core.LatLng{Lat: 1.3, Lng: 103.8}}, home)
 	assert.ElementsMatch(t, []int64{there, back}, using(id))
 	assert.ElementsMatch(t, []int64{there, back, elsewhere}, using(0), "home")
-	require.NoError(t, s.MarkAlertSent(ctx, there, 9, time.Now()))
-	require.NoError(t, s.MarkLeaveNowSent(ctx, there, time.Now()))
+	require.NoError(t, s.MarkAlertSent(ctx, there, 0, 9, time.Now()))
+	require.NoError(t, s.MarkLeaveNowSent(ctx, there, 0, time.Now()))
 
 	mall := core.Place{Name: "TAMPINES MALL", Address: "4 TAMPINES CENTRAL 5", LatLng: core.LatLng{Lat: 1.3525, Lng: 103.9447}}
 	ok, err := s.MovePlace(ctx, 6, id, mall, []bot.Trip{get(there)})

@@ -80,7 +80,7 @@ func TestSaveUser_LeadTimeMovesTheAlert(t *testing.T) {
 	assert.Equal(t, 1, count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'available' AND scheduled_at <= now()`), "due at once")
 
 	// Once the alert is sent, its time no longer matters.
-	require.NoError(t, s.MarkAlertSent(ctx, id, 1, time.Now()))
+	require.NoError(t, s.MarkAlertSent(ctx, id, 0, 1, time.Now()))
 	u.LeadMin = 30
 	require.NoError(t, s.SaveUser(ctx, u))
 	got, _, err = s.Trip(ctx, 5, id)
@@ -138,20 +138,20 @@ func TestTripForRecheck(t *testing.T) {
 	}, got)
 
 	sentAt := latest.Add(-15 * time.Minute)
-	require.NoError(t, s.MarkAlertSent(ctx, id, 321, sentAt))
+	require.NoError(t, s.MarkAlertSent(ctx, id, 0, 321, sentAt))
 	got, _, err = s.TripForRecheck(ctx, id)
 	require.NoError(t, err)
 	assert.True(t, sentAt.Equal(got.AlertSentAt))
 
-	require.NoError(t, s.MarkLeaveNowSent(ctx, id, latest.Add(-2*time.Minute)))
-	require.NoError(t, s.MarkFallbackSent(ctx, id, latest.Add(-time.Minute)))
+	require.NoError(t, s.MarkLeaveNowSent(ctx, id, 0, latest.Add(-2*time.Minute)))
+	require.NoError(t, s.MarkFallbackSent(ctx, id, 0, latest.Add(-time.Minute)))
 	got, _, err = s.TripForRecheck(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, 321, got.AlertMessageID)
 	assert.True(t, latest.Add(-2*time.Minute).Equal(got.LeaveNowSentAt))
 	assert.True(t, latest.Add(-time.Minute).Equal(got.FallbackSentAt))
 
-	require.NoError(t, s.ExpireTrip(ctx, id))
+	require.NoError(t, s.ExpireTrip(ctx, id, 0))
 	assert.Equal(t, "expired", status(t, pool, id))
 	_, ok, err = s.Trip(ctx, 5, id)
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestUpcomingTrips(t *testing.T) {
 	_, sooner := scheduleTrip(t, s, now.Add(time.Hour))
 	assert.Equal(t, []int64{sooner, later}, upcoming(now), "the soonest first")
 
-	require.NoError(t, s.ExpireTrip(ctx, sooner))
+	require.NoError(t, s.ExpireTrip(ctx, sooner, 0))
 	assert.Equal(t, []int64{sooner, later}, upcoming(now.Add(90*time.Minute)), "under way")
 	assert.Equal(t, []int64{later}, upcoming(now.Add(101*time.Minute)), "arrived")
 	_, ok, err := s.Trip(ctx, 5, sooner)
@@ -213,7 +213,7 @@ func TestUpcomingTrips(t *testing.T) {
 	_, err = s.CancelTrip(ctx, 5, later)
 	require.NoError(t, err)
 	assert.Equal(t, []int64{sooner}, upcoming(now), "not a cancelled one")
-	require.NoError(t, s.MarkFallbackSent(ctx, sooner, now))
+	require.NoError(t, s.MarkFallbackSent(ctx, sooner, 0, now))
 	assert.Empty(t, upcoming(now), "nor one given up on")
 	_, ok, err = s.Trip(ctx, 5, sooner)
 	require.NoError(t, err)
@@ -227,7 +227,7 @@ func TestSaveUser_LeadTimeMovesEveryUnsentAlert(t *testing.T) {
 	_, sent := scheduleTrip(t, s, latest)
 	_, second := scheduleTrip(t, s, latest.Add(time.Hour))
 	_, third := scheduleTrip(t, s, latest.Add(2*time.Hour))
-	require.NoError(t, s.MarkAlertSent(ctx, sent, 1, time.Now()))
+	require.NoError(t, s.MarkAlertSent(ctx, sent, 0, 1, time.Now()))
 
 	u := bot.NewUser(5, 50)
 	u.LeadMin = 60
@@ -249,7 +249,7 @@ func TestExpireTrip_KeepsAnEndedTrip(t *testing.T) {
 	_, id := scheduleTrip(t, s, time.Now().Add(time.Hour))
 	_, err := pool.Exec(ctx, `UPDATE trips SET status = 'cancelled' WHERE id = $1`, id)
 	require.NoError(t, err)
-	require.NoError(t, s.ExpireTrip(ctx, id))
+	require.NoError(t, s.ExpireTrip(ctx, id, 0))
 	assert.Equal(t, "cancelled", status(t, pool, id))
 }
 
@@ -340,7 +340,7 @@ func TestUpdateTripPlanAndRecordCheck(t *testing.T) {
 		RouteKey: "MRT:NE:NE12>NE17", LatestDeparture: latest.Add(-6 * time.Minute),
 		FirstBoardAt: latest.Add(-3 * time.Minute), RailStations: []string{"NE12", "NE17"},
 	}
-	require.NoError(t, s.UpdateTripPlan(ctx, id, moved, moved.LatestDeparture.Add(-15*time.Minute)))
+	require.NoError(t, s.UpdateTripPlan(ctx, id, 0, moved, moved.LatestDeparture.Add(-15*time.Minute)))
 	got, _, err := s.TripForRecheck(ctx, id)
 	require.NoError(t, err)
 	assert.Equal(t, moved, got.Plan, "a zero safe departure and boarding deadline are saved as none")
@@ -357,4 +357,45 @@ type unchanged struct{}
 
 func (unchanged) Recheck(_ context.Context, in core.RecheckInput) core.RecheckResult {
 	return core.RecheckResult{Outcome: core.Unchanged, Plan: in.Plan}
+}
+
+// What a recheck found for a plan since replaced is refused.
+func TestRecheckOfAReplannedTrip(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	id, err := func() (int64, error) {
+		require.NoError(t, s.SaveUser(ctx, bot.NewUser(5, 50)))
+		return s.SavePlace(ctx, 5, "Work", oasis)
+	}()
+	require.NoError(t, err)
+	work := oasis
+	work.SavedID = id
+	latest := time.Now().In(clock.SGT).Add(time.Hour).Truncate(time.Second)
+	tripID, err := s.ScheduleTrip(ctx, 5, bot.Trip{
+		From: bartley, To: work, ArriveBy: latest.Add(time.Hour),
+		Plan: core.TripPlan{RouteKey: "BUS:158:62071>62139", LatestDeparture: latest, FirstBoardAt: latest}, AlertAt: latest,
+	})
+	require.NoError(t, err)
+	loaded, _, err := s.TripForRecheck(ctx, tripID)
+	require.NoError(t, err)
+
+	mall := core.Place{Name: "TAMPINES MALL", LatLng: core.LatLng{Lat: 1.3525, Lng: 103.9447}}
+	_, err = s.MovePlace(ctx, 5, id, mall, []bot.Trip{loaded.Trip})
+	require.NoError(t, err)
+	want, _, err := s.TripForRecheck(ctx, tripID)
+	require.NoError(t, err)
+	require.Equal(t, loaded.Version+1, want.Version)
+
+	old, now := loaded.Version, time.Now()
+	require.ErrorIs(t, s.UpdateTripPlan(ctx, tripID, old, core.TripPlan{RouteKey: "BUS:1:1>2"}, now), jobs.ErrTripReplanned)
+	require.ErrorIs(t, s.MarkAlertSent(ctx, tripID, old, 1, now), jobs.ErrTripReplanned)
+	require.ErrorIs(t, s.MarkLeaveNowSent(ctx, tripID, old, now), jobs.ErrTripReplanned)
+	require.ErrorIs(t, s.MarkFallbackSent(ctx, tripID, old, now), jobs.ErrTripReplanned)
+	require.ErrorIs(t, s.ExpireTrip(ctx, tripID, old), jobs.ErrTripReplanned)
+	got, _, err := s.TripForRecheck(ctx, tripID)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	require.NoError(t, s.ExpireTrip(ctx, tripID, want.Version))
+	assert.Equal(t, "expired", status(t, pool, tripID))
 }

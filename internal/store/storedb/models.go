@@ -54,6 +54,7 @@ type Trip struct {
 	FallbackSentAt  *time.Time
 	Status          string
 	CreatedAt       time.Time
+	PlanVersion     int32
 }
 
 type TripCheck struct {

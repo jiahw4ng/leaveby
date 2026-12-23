@@ -66,7 +66,7 @@
 ## Build order
 Each phase works on its own, so it can be merged and deployed before the next. The menu comes last because its buttons open screens the earlier phases build.
 
-One change from section 8: each phase that changes the schema gets its own migration (00002 to 00004). goose won't run an edited 00002 again on a database that already has it.
+One change from section 8: each phase that changes the schema gets its own migration (00002 to 00005). goose won't run an edited 00002 again on a database that already has it.
 
 Every phase ends with its tests, its docs and `make check`. Each new step needs a `stepBehaviour` and a case in `behaviourOf`.
 
@@ -112,7 +112,7 @@ Decided:
 - There is no "Skip next"
 
 Storage and job:
-- [ ] Migration 00004: `recurring_trips` and `trips.recurring_trip_id`
+- [ ] Migration 00005: `recurring_trips` and `trips.recurring_trip_id`
 - [ ] Store and MemStore: `SaveRecurringTrip` (at most 5), list and delete. Saving also adds the first job, in the same transaction
 - [ ] `DeletePlace`: also refuse while a series uses the place
 - [ ] Next-day calculation, as a pure function: across midnight and the end of the week
@@ -143,4 +143,4 @@ Build:
 
 ### Phase 6: Final check
 - [ ] Try it in Telegram: two trips on one day, a recurring trip planned and alerted, a deleted series
-- [ ] Try migrations 00002 to 00004 on a copy of the live database
+- [ ] Try migrations 00002 to 00005 on a copy of the live database

@@ -401,6 +401,7 @@ CREATE TABLE trips (
     alert_message_id   bigint,              -- Telegram message to edit
     alert_sent_at      timestamptz,
     leave_now_sent_at  timestamptz,
+    plan_version       integer NOT NULL DEFAULT 0, -- goes up when a moved place replans the trip
     fallback_sent_at   timestamptz,
     status             text NOT NULL DEFAULT 'scheduled'
         CHECK (status IN ('scheduled','on_the_way','cancelled','missed','expired')),
@@ -482,6 +483,8 @@ Each run reads `users.lead_minutes` to compute the alert time, so a change in `/
 | Live data unavailable | Keep the stored times and mark messages as not live |
 
 The job records `alert_sent_at`, `leave_now_sent_at` and `fallback_sent_at` straight after each send, and checks them before sending. Telegram sits outside the database transaction, so a crash between sending and recording can resend one message on retry. That is preferred over the opposite order, which could lose an alert.
+
+A moved place can replan a trip while its job is running (UC10 5a). `trips.plan_version` goes up when that happens, and the job's updates name the version it loaded, so they change nothing if it is out of date. The job checks the version before it sends anything and before it snoozes, and starts over at once if the trip was replanned.
 
 ### One recheck
 

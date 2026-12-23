@@ -83,7 +83,7 @@ RETURNING id;
 -- name: GetTripForRecheck :one
 SELECT t.id, t.status, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at, t.alert_sent_at,
-       t.alert_message_id, t.leave_now_sent_at, t.fallback_sent_at,
+       t.alert_message_id, t.leave_now_sent_at, t.fallback_sent_at, t.plan_version,
        u.telegram_user_id, u.telegram_chat_id, u.lead_minutes,
        u.bus_on, u.mrt_on, u.lrt_on, u.fare_type, u.buffer_minutes, u.max_walk_m,
        COALESCE(t.origin_place_id = u.home_place_id, false)::boolean AS from_home,
@@ -106,20 +106,24 @@ WHERE user_id = sqlc.arg(user_id) AND status = 'scheduled'
   AND alert_sent_at IS NULL AND latest_departure > now()
 RETURNING id, latest_departure, alert_at;
 
--- name: MarkAlertSent :exec
-UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1;
+-- The updates below are the RecheckTrip job's. Each changes nothing if the
+-- trip was planned again (ReplanTrip) since the job loaded it.
+
+-- name: MarkAlertSent :execrows
+UPDATE trips SET alert_sent_at = $3, alert_message_id = $4 WHERE id = $1 AND plan_version = $2;
 
 -- ExpireTrip ends a scheduled trip whose latest departure has passed. A trip
 -- already ended keeps its status.
--- name: ExpireTrip :exec
-UPDATE trips SET status = 'expired' WHERE id = $1 AND status = 'scheduled';
+-- name: ExpireTrip :execrows
+UPDATE trips SET status = CASE WHEN status = 'scheduled' THEN 'expired' ELSE status END
+WHERE id = $1 AND plan_version = $2;
 
 -- UpdateTripPlan saves what a recheck found: moved times, or a new route.
--- name: UpdateTripPlan :exec
+-- name: UpdateTripPlan :execrows
 UPDATE trips
-SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at = $5,
-    board_deadline = $6, rail_stations = $7, alert_at = $8
-WHERE id = $1;
+SET route_key = $3, latest_departure = $4, safe_departure = $5, first_board_at = $6,
+    board_deadline = $7, rail_stations = $8, alert_at = $9
+WHERE id = $1 AND plan_version = $2;
 
 -- ReplanTrip saves a new plan for a scheduled trip whose start or destination
 -- moved. Messages already sent were about the old plan, so they are due again.
@@ -127,15 +131,16 @@ WHERE id = $1;
 UPDATE trips
 SET route_key = sqlc.arg(route_key), latest_departure = sqlc.arg(latest_departure), safe_departure = sqlc.narg(safe_departure), first_board_at = sqlc.arg(first_board_at),
     board_deadline = sqlc.narg(board_deadline), rail_stations = sqlc.arg(rail_stations), alert_at = sqlc.arg(alert_at),
-    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL
+    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL,
+    plan_version = plan_version + 1
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'scheduled'
   AND (origin_place_id = sqlc.arg(place_id)::bigint OR dest_place_id = sqlc.arg(place_id)::bigint);
 
--- name: MarkLeaveNowSent :exec
-UPDATE trips SET leave_now_sent_at = $2 WHERE id = $1;
+-- name: MarkLeaveNowSent :execrows
+UPDATE trips SET leave_now_sent_at = $3 WHERE id = $1 AND plan_version = $2;
 
--- name: MarkFallbackSent :exec
-UPDATE trips SET fallback_sent_at = $2 WHERE id = $1;
+-- name: MarkFallbackSent :execrows
+UPDATE trips SET fallback_sent_at = $3 WHERE id = $1 AND plan_version = $2;
 
 -- name: InsertTripCheck :exec
 INSERT INTO trip_checks (trip_id, checked_at, kind, live, outcome, latest_departure)

@@ -219,18 +219,20 @@ func (s *Store) TripForRecheck(ctx context.Context, tripID int64) (jobs.Trip, bo
 		AlertMessageID: int(lo.FromPtr(r.AlertMessageID)),
 		LeaveNowSentAt: sgtPtr(r.LeaveNowSentAt),
 		FallbackSentAt: sgtPtr(r.FallbackSentAt),
+		Version:        int(r.PlanVersion),
 	}, true, nil
 }
 
 // UpdateTripPlan saves what a recheck found: the trip's moved times or new
 // route, and the alert time that follows from them.
-func (s *Store) UpdateTripPlan(ctx context.Context, tripID int64, p core.TripPlan, alertAt time.Time) error {
+func (s *Store) UpdateTripPlan(ctx context.Context, tripID int64, version int, p core.TripPlan, alertAt time.Time) error {
 	stations := p.RailStations
 	if stations == nil {
 		stations = []string{} // the column is NOT NULL
 	}
-	err := s.q.UpdateTripPlan(ctx, storedb.UpdateTripPlanParams{
+	err := ifCurrent(s.q.UpdateTripPlan(ctx, storedb.UpdateTripPlanParams{
 		ID:              tripID,
+		PlanVersion:     int32(version),
 		RouteKey:        p.RouteKey,
 		LatestDeparture: p.LatestDeparture,
 		SafeDeparture:   timePtr(p.SafeDeparture),
@@ -238,7 +240,7 @@ func (s *Store) UpdateTripPlan(ctx context.Context, tripID int64, p core.TripPla
 		BoardDeadline:   timePtr(p.BoardDeadline),
 		RailStations:    stations,
 		AlertAt:         alertAt,
-	})
+	}))
 	if err != nil {
 		return fmt.Errorf("store: update trip plan: %w", err)
 	}
@@ -262,16 +264,16 @@ func (s *Store) RecordCheck(ctx context.Context, tripID int64, c jobs.Check) err
 }
 
 // MarkLeaveNowSent records the trip's "leave now" message as sent at at.
-func (s *Store) MarkLeaveNowSent(ctx context.Context, tripID int64, at time.Time) error {
-	if err := s.q.MarkLeaveNowSent(ctx, storedb.MarkLeaveNowSentParams{ID: tripID, LeaveNowSentAt: &at}); err != nil {
+func (s *Store) MarkLeaveNowSent(ctx context.Context, tripID int64, version int, at time.Time) error {
+	if err := ifCurrent(s.q.MarkLeaveNowSent(ctx, storedb.MarkLeaveNowSentParams{ID: tripID, PlanVersion: int32(version), LeaveNowSentAt: &at})); err != nil {
 		return fmt.Errorf("store: mark leave now sent: %w", err)
 	}
 	return nil
 }
 
 // MarkFallbackSent records the trip's fallback message as sent at at.
-func (s *Store) MarkFallbackSent(ctx context.Context, tripID int64, at time.Time) error {
-	if err := s.q.MarkFallbackSent(ctx, storedb.MarkFallbackSentParams{ID: tripID, FallbackSentAt: &at}); err != nil {
+func (s *Store) MarkFallbackSent(ctx context.Context, tripID int64, version int, at time.Time) error {
+	if err := ifCurrent(s.q.MarkFallbackSent(ctx, storedb.MarkFallbackSentParams{ID: tripID, PlanVersion: int32(version), FallbackSentAt: &at})); err != nil {
 		return fmt.Errorf("store: mark fallback sent: %w", err)
 	}
 	return nil
@@ -279,20 +281,29 @@ func (s *Store) MarkFallbackSent(ctx context.Context, tripID int64, at time.Time
 
 // MarkAlertSent records the trip's alert as sent at at, as message
 // messageID, which later rechecks may edit.
-func (s *Store) MarkAlertSent(ctx context.Context, tripID int64, messageID int, at time.Time) error {
+func (s *Store) MarkAlertSent(ctx context.Context, tripID int64, version int, messageID int, at time.Time) error {
 	msg := int64(messageID)
-	if err := s.q.MarkAlertSent(ctx, storedb.MarkAlertSentParams{ID: tripID, AlertSentAt: &at, AlertMessageID: &msg}); err != nil {
+	if err := ifCurrent(s.q.MarkAlertSent(ctx, storedb.MarkAlertSentParams{ID: tripID, PlanVersion: int32(version), AlertSentAt: &at, AlertMessageID: &msg})); err != nil {
 		return fmt.Errorf("store: mark alert sent: %w", err)
 	}
 	return nil
 }
 
 // ExpireTrip ends the trip, if it is still scheduled.
-func (s *Store) ExpireTrip(ctx context.Context, tripID int64) error {
-	if err := s.q.ExpireTrip(ctx, tripID); err != nil {
+func (s *Store) ExpireTrip(ctx context.Context, tripID int64, version int) error {
+	if err := ifCurrent(s.q.ExpireTrip(ctx, storedb.ExpireTripParams{ID: tripID, PlanVersion: int32(version)})); err != nil {
 		return fmt.Errorf("store: expire trip: %w", err)
 	}
 	return nil
+}
+
+// ifCurrent turns an update by the RecheckTrip job that found no row at its
+// version into jobs.ErrTripReplanned.
+func ifCurrent(rows int64, err error) error {
+	if err == nil && rows == 0 {
+		return jobs.ErrTripReplanned
+	}
+	return err
 }
 
 // timePtr maps a zero time to NULL.

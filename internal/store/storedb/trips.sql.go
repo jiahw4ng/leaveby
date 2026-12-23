@@ -44,15 +44,24 @@ func (q *Queries) CountTripsToCome(ctx context.Context, userID int64) (int64, er
 	return count, err
 }
 
-const expireTrip = `-- name: ExpireTrip :exec
-UPDATE trips SET status = 'expired' WHERE id = $1 AND status = 'scheduled'
+const expireTrip = `-- name: ExpireTrip :execrows
+UPDATE trips SET status = CASE WHEN status = 'scheduled' THEN 'expired' ELSE status END
+WHERE id = $1 AND plan_version = $2
 `
+
+type ExpireTripParams struct {
+	ID          int64
+	PlanVersion int32
+}
 
 // ExpireTrip ends a scheduled trip whose latest departure has passed. A trip
 // already ended keeps its status.
-func (q *Queries) ExpireTrip(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, expireTrip, id)
-	return err
+func (q *Queries) ExpireTrip(ctx context.Context, arg ExpireTripParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireTrip, arg.ID, arg.PlanVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getTrip = `-- name: GetTrip :one
@@ -129,7 +138,7 @@ func (q *Queries) GetTrip(ctx context.Context, arg GetTripParams) (GetTripRow, e
 const getTripForRecheck = `-- name: GetTripForRecheck :one
 SELECT t.id, t.status, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at, t.alert_sent_at,
-       t.alert_message_id, t.leave_now_sent_at, t.fallback_sent_at,
+       t.alert_message_id, t.leave_now_sent_at, t.fallback_sent_at, t.plan_version,
        u.telegram_user_id, u.telegram_chat_id, u.lead_minutes,
        u.bus_on, u.mrt_on, u.lrt_on, u.fare_type, u.buffer_minutes, u.max_walk_m,
        COALESCE(t.origin_place_id = u.home_place_id, false)::boolean AS from_home,
@@ -159,6 +168,7 @@ type GetTripForRecheckRow struct {
 	AlertMessageID  *int64
 	LeaveNowSentAt  *time.Time
 	FallbackSentAt  *time.Time
+	PlanVersion     int32
 	TelegramUserID  int64
 	TelegramChatID  int64
 	LeadMinutes     int32
@@ -202,6 +212,7 @@ func (q *Queries) GetTripForRecheck(ctx context.Context, id int64) (GetTripForRe
 		&i.AlertMessageID,
 		&i.LeaveNowSentAt,
 		&i.FallbackSentAt,
+		&i.PlanVersion,
 		&i.TelegramUserID,
 		&i.TelegramChatID,
 		&i.LeadMinutes,
@@ -480,47 +491,67 @@ func (q *Queries) LockUser(ctx context.Context, id int64) error {
 	return err
 }
 
-const markAlertSent = `-- name: MarkAlertSent :exec
-UPDATE trips SET alert_sent_at = $2, alert_message_id = $3 WHERE id = $1
+const markAlertSent = `-- name: MarkAlertSent :execrows
+
+UPDATE trips SET alert_sent_at = $3, alert_message_id = $4 WHERE id = $1 AND plan_version = $2
 `
 
 type MarkAlertSentParams struct {
 	ID             int64
+	PlanVersion    int32
 	AlertSentAt    *time.Time
 	AlertMessageID *int64
 }
 
-func (q *Queries) MarkAlertSent(ctx context.Context, arg MarkAlertSentParams) error {
-	_, err := q.db.Exec(ctx, markAlertSent, arg.ID, arg.AlertSentAt, arg.AlertMessageID)
-	return err
+// The updates below are the RecheckTrip job's. Each changes nothing if the
+// trip was planned again (ReplanTrip) since the job loaded it.
+func (q *Queries) MarkAlertSent(ctx context.Context, arg MarkAlertSentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markAlertSent,
+		arg.ID,
+		arg.PlanVersion,
+		arg.AlertSentAt,
+		arg.AlertMessageID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markFallbackSent = `-- name: MarkFallbackSent :exec
-UPDATE trips SET fallback_sent_at = $2 WHERE id = $1
+const markFallbackSent = `-- name: MarkFallbackSent :execrows
+UPDATE trips SET fallback_sent_at = $3 WHERE id = $1 AND plan_version = $2
 `
 
 type MarkFallbackSentParams struct {
 	ID             int64
+	PlanVersion    int32
 	FallbackSentAt *time.Time
 }
 
-func (q *Queries) MarkFallbackSent(ctx context.Context, arg MarkFallbackSentParams) error {
-	_, err := q.db.Exec(ctx, markFallbackSent, arg.ID, arg.FallbackSentAt)
-	return err
+func (q *Queries) MarkFallbackSent(ctx context.Context, arg MarkFallbackSentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markFallbackSent, arg.ID, arg.PlanVersion, arg.FallbackSentAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markLeaveNowSent = `-- name: MarkLeaveNowSent :exec
-UPDATE trips SET leave_now_sent_at = $2 WHERE id = $1
+const markLeaveNowSent = `-- name: MarkLeaveNowSent :execrows
+UPDATE trips SET leave_now_sent_at = $3 WHERE id = $1 AND plan_version = $2
 `
 
 type MarkLeaveNowSentParams struct {
 	ID             int64
+	PlanVersion    int32
 	LeaveNowSentAt *time.Time
 }
 
-func (q *Queries) MarkLeaveNowSent(ctx context.Context, arg MarkLeaveNowSentParams) error {
-	_, err := q.db.Exec(ctx, markLeaveNowSent, arg.ID, arg.LeaveNowSentAt)
-	return err
+func (q *Queries) MarkLeaveNowSent(ctx context.Context, arg MarkLeaveNowSentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markLeaveNowSent, arg.ID, arg.PlanVersion, arg.LeaveNowSentAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const moveAlerts = `-- name: MoveAlerts :many
@@ -568,7 +599,8 @@ const replanTrip = `-- name: ReplanTrip :execrows
 UPDATE trips
 SET route_key = $1, latest_departure = $2, safe_departure = $3, first_board_at = $4,
     board_deadline = $5, rail_stations = $6, alert_at = $7,
-    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL
+    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL,
+    plan_version = plan_version + 1
 WHERE id = $8 AND user_id = $9 AND status = 'scheduled'
   AND (origin_place_id = $10::bigint OR dest_place_id = $10::bigint)
 `
@@ -607,15 +639,16 @@ func (q *Queries) ReplanTrip(ctx context.Context, arg ReplanTripParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const updateTripPlan = `-- name: UpdateTripPlan :exec
+const updateTripPlan = `-- name: UpdateTripPlan :execrows
 UPDATE trips
-SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at = $5,
-    board_deadline = $6, rail_stations = $7, alert_at = $8
-WHERE id = $1
+SET route_key = $3, latest_departure = $4, safe_departure = $5, first_board_at = $6,
+    board_deadline = $7, rail_stations = $8, alert_at = $9
+WHERE id = $1 AND plan_version = $2
 `
 
 type UpdateTripPlanParams struct {
 	ID              int64
+	PlanVersion     int32
 	RouteKey        string
 	LatestDeparture time.Time
 	SafeDeparture   *time.Time
@@ -626,9 +659,10 @@ type UpdateTripPlanParams struct {
 }
 
 // UpdateTripPlan saves what a recheck found: moved times, or a new route.
-func (q *Queries) UpdateTripPlan(ctx context.Context, arg UpdateTripPlanParams) error {
-	_, err := q.db.Exec(ctx, updateTripPlan,
+func (q *Queries) UpdateTripPlan(ctx context.Context, arg UpdateTripPlanParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateTripPlan,
 		arg.ID,
+		arg.PlanVersion,
 		arg.RouteKey,
 		arg.LatestDeparture,
 		arg.SafeDeparture,
@@ -637,5 +671,8 @@ func (q *Queries) UpdateTripPlan(ctx context.Context, arg UpdateTripPlanParams) 
 		arg.RailStations,
 		arg.AlertAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -18,6 +18,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -78,6 +79,7 @@ type Trip struct {
 	AlertMessageID int        // the alert's Telegram message, to edit; 0 if unknown
 	LeaveNowSentAt time.Time  // zero until "leave now" is sent
 	FallbackSentAt time.Time  // zero until the fallback is sent
+	Version        int        // goes up when the trip is planned again for a moved place
 }
 
 // StatusScheduled is the status of a trip still to be made.
@@ -100,20 +102,26 @@ type Check struct {
 	LatestDeparture time.Time
 }
 
-// Store is what the job needs of the store. *store.Store implements it.
+// ErrTripReplanned is Store refusing a change to a trip that was planned again
+// (bot.Store.MovePlace) since the version given.
+var ErrTripReplanned = errors.New("trip was planned again")
+
+// Store is what the job needs of the store. *store.Store implements it. The
+// methods that change a trip take the version loaded, and change nothing and
+// return ErrTripReplanned if it is no longer the trip's.
 type Store interface {
 	// TripForRecheck returns the trip, whatever its status; ok is false if
 	// there is none.
 	TripForRecheck(ctx context.Context, tripID int64) (t Trip, ok bool, err error)
 	// UpdateTripPlan saves a recheck's moved times or new route.
-	UpdateTripPlan(ctx context.Context, tripID int64, p core.TripPlan, alertAt time.Time) error
+	UpdateTripPlan(ctx context.Context, tripID int64, version int, p core.TripPlan, alertAt time.Time) error
 	RecordCheck(ctx context.Context, tripID int64, c Check) error
 	// MarkAlertSent records the alert sent at at, as message messageID.
-	MarkAlertSent(ctx context.Context, tripID int64, messageID int, at time.Time) error
-	MarkLeaveNowSent(ctx context.Context, tripID int64, at time.Time) error
-	MarkFallbackSent(ctx context.Context, tripID int64, at time.Time) error
+	MarkAlertSent(ctx context.Context, tripID int64, version int, messageID int, at time.Time) error
+	MarkLeaveNowSent(ctx context.Context, tripID int64, version int, at time.Time) error
+	MarkFallbackSent(ctx context.Context, tripID int64, version int, at time.Time) error
 	// ExpireTrip ends the trip if it is still scheduled.
-	ExpireTrip(ctx context.Context, tripID int64) error
+	ExpireTrip(ctx context.Context, tripID int64, version int) error
 }
 
 // Rechecker rechecks a trip against live data. core.Rechecker implements it.
@@ -135,8 +143,19 @@ type Worker struct {
 // Work runs the job once. It ends the job (returns nil) once there is
 // nothing left to do for the trip, and otherwise snoozes it until the next
 // thing is due. An error retries the run with river's backoff.
+//
+// If the trip is planned again meanwhile, because its start or destination
+// moved, what this run knows is out of date, so it starts over at once.
 func (w *Worker) Work(ctx context.Context, job *river.Job[RecheckTripArgs]) error {
-	id := job.Args.TripID
+	err := w.run(ctx, job.Args.TripID)
+	if errors.Is(err, ErrTripReplanned) {
+		w.log().InfoContext(ctx, "trip planned again during its recheck", "trip", job.Args.TripID)
+		return river.JobSnooze(0)
+	}
+	return err
+}
+
+func (w *Worker) run(ctx context.Context, id int64) error {
 	t, ok, err := w.Store.TripForRecheck(ctx, id)
 	if err != nil {
 		return err
@@ -151,10 +170,13 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[RecheckTripArgs]) erro
 	// A changed lead time runs the job at once (store.SaveUser), which can be
 	// before rechecks are to start.
 	if first := FirstRun(t.Plan, t.AlertAt()); t.AlertSentAt.IsZero() && now.Before(first) {
-		return river.JobSnooze(first.Sub(now))
+		return w.snooze(ctx, t, first.Sub(now))
 	}
 
 	res := w.recheck(ctx, t, now)
+	if err := w.checkCurrent(ctx, t); err != nil { // before sending what it found
+		return err
+	}
 	if res.Outcome == core.NoOnTime {
 		return w.giveUp(ctx, t, res, now)
 	}
@@ -176,12 +198,31 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[RecheckTripArgs]) erro
 		if err := w.send(ctx, t, "leave now", bot.LeaveNowMessage(t.Trip)); err != nil {
 			return err
 		}
-		if err := w.Store.MarkLeaveNowSent(ctx, t.ID, now); err != nil {
+		if err := w.Store.MarkLeaveNowSent(ctx, t.ID, t.Version, now); err != nil {
 			return fmt.Errorf("record leave now: %w", err)
 		}
 		t.LeaveNowSentAt = now
 	}
-	return river.JobSnooze(nextRun(t, now).Sub(now))
+	return w.snooze(ctx, t, nextRun(t, now).Sub(now))
+}
+
+// snooze puts the job off by d, unless the trip was planned again since it
+// was loaded: d is then for the old times.
+func (w *Worker) snooze(ctx context.Context, t Trip, d time.Duration) error {
+	if err := w.checkCurrent(ctx, t); err != nil {
+		return err
+	}
+	return river.JobSnooze(d)
+}
+
+// checkCurrent returns ErrTripReplanned if t was planned again since it was
+// loaded.
+func (w *Worker) checkCurrent(ctx context.Context, t Trip) error {
+	now, ok, err := w.Store.TripForRecheck(ctx, t.ID)
+	if err == nil && ok && now.Version != t.Version {
+		return ErrTripReplanned
+	}
+	return err
 }
 
 // recheck rechecks the trip and records the check. Failed lookups and a
@@ -212,7 +253,7 @@ func (w *Worker) apply(ctx context.Context, t Trip, res core.RecheckResult, info
 	was := t.Plan.LatestDeparture
 	t.Plan = res.Plan
 	t.Trip.AlertAt = t.AlertAt()
-	if err := w.Store.UpdateTripPlan(ctx, t.ID, t.Plan, t.AlertAt()); err != nil {
+	if err := w.Store.UpdateTripPlan(ctx, t.ID, t.Version, t.Plan, t.AlertAt()); err != nil {
 		return t, fmt.Errorf("save recheck: %w", err)
 	}
 	alertSent := !t.AlertSentAt.IsZero()
@@ -243,7 +284,7 @@ func (w *Worker) giveUp(ctx context.Context, t Trip, res core.RecheckResult, now
 		if err := w.send(ctx, t, "fallback", bot.FallbackMessage(t.Trip, res)); err != nil {
 			return err
 		}
-		if err := w.Store.MarkFallbackSent(ctx, t.ID, now); err != nil {
+		if err := w.Store.MarkFallbackSent(ctx, t.ID, t.Version, now); err != nil {
 			return fmt.Errorf("record fallback: %w", err)
 		}
 	}
@@ -251,7 +292,7 @@ func (w *Worker) giveUp(ctx context.Context, t Trip, res core.RecheckResult, now
 }
 
 func (w *Worker) expire(ctx context.Context, t Trip) error {
-	if err := w.Store.ExpireTrip(ctx, t.ID); err != nil {
+	if err := w.Store.ExpireTrip(ctx, t.ID, t.Version); err != nil {
 		return err
 	}
 	w.log().InfoContext(ctx, "trip expired", "trip", t.ID, "user", t.TelegramID)
@@ -266,7 +307,7 @@ func (w *Worker) sendAlert(ctx context.Context, t Trip, m bot.Message, now time.
 	if err != nil {
 		return fmt.Errorf("send alert: %w", err)
 	}
-	if err := w.Store.MarkAlertSent(ctx, t.ID, msgID, now); err != nil {
+	if err := w.Store.MarkAlertSent(ctx, t.ID, t.Version, msgID, now); err != nil {
 		return fmt.Errorf("record alert: %w", err)
 	}
 	w.log().InfoContext(ctx, "alert sent", "trip", t.ID, "user", t.TelegramID,
