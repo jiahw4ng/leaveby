@@ -136,3 +136,84 @@ func TestScheduleTrip_AnotherUsersPlace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, count(t, pool, `SELECT count(*) FROM trips WHERE id = $1 AND dest_place_id = $2`, trip, id))
 }
+
+func TestRenamePlace(t *testing.T) {
+	ctx := context.Background()
+	s, _ := open(t)
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(5, 50)))
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(6, 60)))
+	id, err := s.SavePlace(ctx, 5, "work", oasis)
+	require.NoError(t, err)
+	_, err = s.SavePlace(ctx, 5, "Gym", bartley)
+	require.NoError(t, err)
+
+	_, err = s.RenamePlace(ctx, 5, id, "GYM")
+	require.ErrorIs(t, err, bot.ErrLabelTaken)
+	ok, err := s.RenamePlace(ctx, 6, id, "Mine")
+	require.NoError(t, err)
+	assert.False(t, ok, "another user's place")
+	ok, err = s.RenamePlace(ctx, 5, id, "Work")
+	require.NoError(t, err)
+	assert.True(t, ok, "its own label in another case")
+	saved, err := s.SavedPlaces(ctx, 5)
+	require.NoError(t, err)
+	assert.Equal(t, "Work", saved[0].Label)
+
+	_, err = s.DeletePlace(ctx, 5, id, time.Now())
+	require.NoError(t, err)
+	ok, err = s.RenamePlace(ctx, 5, id, "Back")
+	require.NoError(t, err)
+	assert.False(t, ok, "deleted")
+}
+
+func TestMovePlace(t *testing.T) {
+	ctx := context.Background()
+	s, pool := open(t)
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(5, 50)))
+	require.NoError(t, s.SaveUser(ctx, bot.NewUser(6, 60)))
+	id, err := s.SavePlace(ctx, 5, "Work", oasis)
+	require.NoError(t, err)
+	work := oasis
+	work.SavedID = id
+	latest := time.Now().Add(time.Hour)
+	schedule := func(from, to core.Place) int64 {
+		t.Helper()
+		trip, err := s.ScheduleTrip(ctx, 5, bot.Trip{
+			From: from, To: to, ArriveBy: latest.Add(time.Hour),
+			Plan: core.TripPlan{RouteKey: "BUS:158:62071>62139", LatestDeparture: latest, FirstBoardAt: latest}, AlertAt: latest,
+		})
+		require.NoError(t, err)
+		return trip
+	}
+	there, back := schedule(bartley, work), schedule(work, bartley)
+
+	ok, err := s.MovePlace(ctx, 6, id, bartley)
+	require.NoError(t, err)
+	assert.False(t, ok, "another user's place")
+	assert.Equal(t, 2, count(t, pool, `SELECT count(*) FROM trips WHERE $1 IN (origin_place_id, dest_place_id)`, id), "nothing changed")
+
+	mall := core.Place{Name: "TAMPINES MALL", Address: "4 TAMPINES CENTRAL 5", LatLng: core.LatLng{Lat: 1.3525, Lng: 103.9447}}
+	ok, err = s.MovePlace(ctx, 5, id, mall)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	mall.SavedID = id
+	saved, err := s.SavedPlaces(ctx, 5)
+	require.NoError(t, err)
+	assert.Equal(t, []core.SavedPlace{{ID: id, Label: "Work", Place: mall}}, saved)
+
+	got, _, err := s.Trip(ctx, 5, there)
+	require.NoError(t, err)
+	assert.Equal(t, bartley, got.From)
+	assert.Equal(t, oasis, got.To, "planned to the old location")
+	got, _, err = s.Trip(ctx, 5, back)
+	require.NoError(t, err)
+	assert.Equal(t, oasis, got.From)
+	assert.Equal(t, bartley, got.To)
+
+	inUse, err := s.DeletePlace(ctx, 5, id, time.Now())
+	require.NoError(t, err)
+	assert.Empty(t, inUse, "no trip uses it now")
+	ok, err = s.MovePlace(ctx, 5, id, oasis)
+	require.NoError(t, err)
+	assert.False(t, ok, "deleted")
+}

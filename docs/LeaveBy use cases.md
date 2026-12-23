@@ -616,40 +616,52 @@ Use case ends.
 
 **Preconditions:** None.
 
-**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted.
+**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted. Editing a place never changes trips already scheduled.
 
 **MSS:**
 
 1. User chooses to manage their places.
-2. LB shows home and the saved places, with buttons to change home, add a place and delete each saved place.
-3. User chooses to add a place.
-4. LB performs UC07 Resolve Place.
-5. LB requests a label of at most 20 characters, as the User sees them.
-6. User enters a label.
-7. LB saves the place under the label.
-8. Use case resumes from step 2.
+2. LB shows a button for home and each saved place, and one to add a place.
+3. User picks a saved place.
+4. LB shows its label and full address, with "Edit label", "Edit location", "Delete" and "Back" buttons.
+5. User chooses to edit the label.
+6. LB requests a label of at most 20 characters, as the User sees them.
+7. User enters a label.
+8. LB saves the label.
+9. Use case resumes from step 4.
 
 **Extensions:**
 
-- 3a. User chooses to change home.
-  - 3a1. LB performs UC08 Change Home.
-  - Use case ends.
-- 3b. User chooses to delete a saved place.
-  - 3b1. LB deletes the place.
+- 3a. User picks home.
+  - 3a1. LB shows its full address, with only "Edit location" and "Back" buttons. If there is no home yet, LB asks for it instead (3a2).
+  - 3a2. User chooses to edit the location, and LB performs UC08 Change Home.
+  - Use case resumes from step 3a1.
+- 3b. User chooses to add a place.
+  - 3b1. LB performs UC07 Resolve Place.
+  - 3b2. LB requests a label, as in steps 6-7, and saves the place under it.
   - Use case resumes from step 2.
-- 3b1a. A trip that is scheduled or under way starts or ends at the place.
-  - 3b1a1. LB keeps the place, and names the trip and how many others use it.
+- 3b1a. User already has 10 saved places.
+  - 3b1a1. LB says so and suggests deleting one.
   - Use case resumes from step 2.
-- 3b1b. The place was deleted already.
-  - 3b1b1. LB says so.
+- 5a. User chooses to edit the location.
+  - 5a1. LB performs UC07 Resolve Place.
+  - 5a2. LB saves the new location under the same label, and says that trips already scheduled keep the old one.
+  - Use case resumes from step 4.
+- 5b. User chooses to delete the place.
+  - 5b1. LB deletes it.
   - Use case resumes from step 2.
-- 3c. User already has 10 saved places.
-  - 3c1. LB says so and suggests deleting one.
+- 5b1a. A trip that is scheduled or under way starts or ends at the place.
+  - 5b1a1. LB keeps the place, and names the trip and how many others use it.
+  - Use case resumes from step 4.
+- 5c. User chooses to go back.
   - Use case resumes from step 2.
-- 6a. The label is empty or too long.
-  - Use case resumes from step 5.
-- 6b. The label is "Home" or another saved place's, ignoring case.
-  - 6b1. LB says so.
-  - Use case resumes from step 5.
-- \*a. At any time, User chooses to cancel.
+- 7a. The label is empty or too long.
+  - Use case resumes from step 6.
+- 7b. The label is "Home" or another saved place's, ignoring case.
+  - 7b1. LB says so.
+  - Use case resumes from step 6.
+- \*a. The place was deleted already.
+  - \*a1. LB says so.
+  - Use case resumes from step 2.
+- \*b. At any time, User chooses to cancel.
   - Use case ends.

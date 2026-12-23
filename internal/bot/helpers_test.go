@@ -164,14 +164,20 @@ func (h *harness) inFlow() bool {
 	return ok
 }
 
-// changeHome opens /places and taps Set home, or Change home.
+// changeHome asks for a new home from /places, or for a first one from
+// /start.
 func (h *harness) changeHome() {
 	h.t.Helper()
+	if u, ok, _ := h.store.User(context.Background(), userID); !ok || u.Home == nil {
+		h.command("start")
+		return
+	}
 	h.command("places")
-	h.tap(h.labels()[0])
+	h.tap("🏠 Home")
+	h.tap("📍 Edit location")
 }
 
-// setHome goes through /places with Bartley, confirming it.
+// setHome goes through changeHome with Bartley, confirming it.
 func (h *harness) setHome() {
 	h.t.Helper()
 	h.changeHome()

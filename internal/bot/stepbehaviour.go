@@ -41,6 +41,8 @@ func behaviourOf(step string) stepBehaviour {
 		return placeConfirmBehaviour()
 	case stepPlaces:
 		return placesBehaviour()
+	case stepSavedPlace:
+		return savedPlaceBehaviour()
 	case stepPlaceLabel:
 		return placeLabelBehaviour()
 	case stepDay:

@@ -173,6 +173,42 @@ func (s *MemStore) SavePlace(_ context.Context, telegramID int64, label string, 
 	return s.lastID, nil
 }
 
+func (s *MemStore) RenamePlace(_ context.Context, telegramID, placeID int64, label string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	saved := s.places[telegramID]
+	if lo.ContainsBy(saved, func(o core.SavedPlace) bool { return o.ID != placeID && strings.EqualFold(o.Label, label) }) {
+		return false, ErrLabelTaken
+	}
+	i := slices.IndexFunc(saved, func(o core.SavedPlace) bool { return o.ID == placeID })
+	if i < 0 {
+		return false, nil
+	}
+	saved[i].Label = label
+	return true, nil
+}
+
+func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p core.Place) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	saved := s.places[telegramID]
+	i := slices.IndexFunc(saved, func(o core.SavedPlace) bool { return o.ID == placeID })
+	if i < 0 {
+		return false, nil
+	}
+	p.SavedID = placeID
+	saved[i].Place = p
+	for j := range s.trips[telegramID] {
+		t := &s.trips[telegramID][j]
+		for _, end := range []*core.Place{&t.From, &t.To} {
+			if end.SavedID == placeID {
+				end.SavedID = 0
+			}
+		}
+	}
+	return true, nil
+}
+
 func (s *MemStore) DeletePlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

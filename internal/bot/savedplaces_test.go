@@ -29,10 +29,12 @@ func (h *harness) addPlace() {
 	h.tap("Yes")
 }
 
+const placesList = "Your places. Tap one to see or change it."
+
 func TestPlaces_NewUser(t *testing.T) {
 	h := newHarness(t)
 	h.command("places")
-	require.Equal(t, "Your places\n\n🏠 <b>Home</b>\nNot set yet", h.last())
+	require.Equal(t, placesList, h.last())
 	require.Equal(t, []string{"🏠 Set home", "➕ Add place"}, h.labels())
 
 	h.tap("🏠 Set home")
@@ -40,14 +42,45 @@ func TestPlaces_NewUser(t *testing.T) {
 	h.text("bartley mrt")
 	h.tap("Yes")
 	require.Equal(t, bartley, *h.user().Home)
+	requireContains(t, h.last(), "Home set to <b>BARTLEY MRT STATION (CC12)</b>.\n\n🏠 <b>Home</b>")
 }
 
 func TestPlaces_HomeCommandIsAnAlias(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	h.command("home")
-	requireContains(t, h.last(), "Your places\n\n🏠 <b>Home</b>\nBARTLEY MRT STATION (CC12)")
-	require.Equal(t, []string{"🏠 Change home", "➕ Add place"}, h.labels())
+	require.Equal(t, placesList, h.last())
+	require.Equal(t, []string{"🏠 Home", "➕ Add place"}, h.labels())
+}
+
+func TestPlaces_Home(t *testing.T) {
+	h := newHarness(t)
+	h.setHome()
+	h.command("places")
+	sent := h.sender.count()
+	h.tap("🏠 Home")
+	require.Equal(t, "🏠 <b>Home</b>\n\n<b>BARTLEY MRT STATION (CC12)</b>\nBARTLEY MRT STATION", h.last())
+	require.Equal(t, []string{"📍 Edit location", "⬅ Back"}, h.labels())
+	h.tap("⬅ Back")
+	require.Equal(t, placesList, h.last())
+	require.Equal(t, sent, h.sender.count(), "edited in place")
+
+	h.tap("🏠 Home")
+	for _, data := range []string{"label", "del"} { // forged: home has neither
+		h.tapOn(sent, data)
+		require.Equal(t, "This button has expired.", h.notice, data)
+		h.command("places")
+		h.tap("🏠 Home")
+		sent = h.sender.count()
+	}
+
+	h.tap("📍 Edit location")
+	h.text("oasis lrt")
+	requireContains(t, h.last(), "Replace your home, <b>BARTLEY MRT STATION (CC12)</b>, with this place?")
+	h.tap("Yes")
+	require.Equal(t, oasis, *h.user().Home)
+	requireContains(t, h.last(), "🏠 <b>Home</b>\n\n<b>OASIS LRT STATION (PE6)</b>")
+	require.Equal(t, []string{"📍 Edit location", "⬅ Back"}, h.labels())
 }
 
 func TestPlaces_Add(t *testing.T) {
@@ -63,9 +96,8 @@ func TestPlaces_Add(t *testing.T) {
 	require.Empty(t, h.labels())
 
 	h.text("  My \n work <3 ")
-	require.Equal(t, "Saved <b>My work &lt;3</b>.\n\nYour places\n\n🏠 <b>Home</b>\nBARTLEY MRT STATION (CC12)\n\n"+
-		"📍 <b>My work &lt;3</b>\nOASIS LRT STATION (PE6)\n\nTap 🗑 to delete a place.", h.last())
-	require.Equal(t, []string{"🏠 Change home", "➕ Add place", "🗑 My work <3"}, h.labels())
+	require.Equal(t, "Saved <b>My work &lt;3</b>.\n\n"+placesList, h.last())
+	require.Equal(t, []string{"🏠 Home", "📍 My work <3", "➕ Add place"}, h.labels())
 
 	saved := h.savedPlaces()
 	require.Len(t, saved, 1)
@@ -81,6 +113,104 @@ func TestPlaces_Add(t *testing.T) {
 	requireContains(t, h.last(), "Enter a label for this location: <b>TAMPINES HUB</b>")
 	h.text("Gym")
 	require.Len(t, h.savedPlaces(), 2)
+
+	h.tap("📍 Gym")
+	require.Equal(t, "📍 <b>Gym</b>\n\n<b>TAMPINES HUB</b>\n1 TAMPINES WALK SINGAPORE 528523", h.last())
+	require.Equal(t, []string{"✏️ Edit label", "📍 Edit location", "🗑 Delete", "⬅ Back"}, h.labels())
+}
+
+func TestPlaces_EditLabel(t *testing.T) {
+	h := newHarness(t)
+	h.addPlace()
+	h.text("Gym")
+	h.addPlace()
+	h.text("work")
+	id := h.savedPlaces()[1].ID
+
+	h.tap("📍 work")
+	h.tap("✏️ Edit label")
+	const ask = "Enter a new label for <b>work</b>. Keep it within 20 characters (emojis allowed)."
+	require.Equal(t, ask, h.last())
+	h.text(strings.Repeat("a", 21))
+	require.Equal(t, ask, h.last())
+	for _, taken := range []string{"GYM", "Home"} {
+		h.text(taken)
+		require.Equal(t, "You already have a place called <b>"+taken+"</b>.\n\n"+ask, h.last())
+	}
+	h.text("Work") // its own label, in another case
+	require.Equal(t, "Label changed.\n\n📍 <b>Work</b>\n\n<b>OASIS LRT STATION (PE6)</b>\nOASIS LRT STATION", h.last())
+	saved := h.savedPlaces()
+	require.Len(t, saved, 2)
+	assert.Equal(t, "Work", saved[1].Label)
+	assert.Equal(t, id, saved[1].ID)
+	h.tap("⬅ Back")
+	require.Equal(t, []string{"🏠 Set home", "📍 Gym", "📍 Work", "➕ Add place"}, h.labels())
+}
+
+func TestPlaces_EditLocation(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.setHome()
+	tr := h.scheduleTrip()
+	h.addPlace()
+	h.text("Work")
+	work := h.savedPlaces()[0]
+	tr.To = work.Place
+	id, err := h.store.ScheduleTrip(ctx, userID, tr)
+	require.NoError(t, err)
+
+	h.tap("📍 Work")
+	h.tap("📍 Edit location")
+	requireContains(t, h.last(), "What is the new location of <b>Work</b>?")
+	h.text("bartley mrt")
+	requireContains(t, h.last(), "Change the location of <b>Work</b> to this place?")
+	h.tap("No")
+	requireContains(t, h.last(), "Send another place name")
+	require.Equal(t, work, h.savedPlaces()[0])
+
+	h.text("tampines") // still the same edit
+	h.tap("1")
+	require.Equal(t, "Changed the location of <b>Work</b>. Trips already scheduled keep the old one.\n\n"+
+		"📍 <b>Work</b>\n\n<b>TAMPINES MALL</b>\n4 TAMPINES CENTRAL 5 SINGAPORE 529510", h.last())
+	moved := h.savedPlaces()
+	require.Len(t, moved, 1)
+	assert.Equal(t, work.ID, moved[0].ID)
+	assert.Equal(t, tampines[0].LatLng, moved[0].Place.LatLng)
+
+	got, ok, err := h.store.Trip(ctx, userID, id)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, oasis, got.To, "planned to the old location")
+	h.tap("🗑 Delete")
+	require.Empty(t, h.savedPlaces(), "no trip uses it now")
+}
+
+// A place deleted elsewhere while it is open or being edited.
+func TestPlaces_Gone(t *testing.T) {
+	for name, act := range map[string]func(*harness, func()){
+		"open":  func(h *harness, del func()) { h.tap("⬅ Back"); del(); h.tap("📍 Work") },
+		"label": func(h *harness, del func()) { h.tap("✏️ Edit label"); del(); h.text("Office") },
+		"location": func(h *harness, del func()) {
+			h.tap("📍 Edit location")
+			h.text("bartley mrt")
+			del()
+			h.tap("Yes")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.addPlace()
+			h.text("Work")
+			h.tap("📍 Work")
+			act(h, func() {
+				_, err := h.store.DeletePlace(context.Background(), userID, h.savedPlaces()[0].ID, h.clock.Now())
+				require.NoError(t, err)
+			})
+			require.Equal(t, "That place was removed.\n\n"+placesList, h.last())
+			require.Equal(t, []string{"🏠 Set home", "➕ Add place"}, h.labels())
+			require.Empty(t, h.savedPlaces())
+		})
+	}
 }
 
 func TestPlaces_LabelAskedAgain(t *testing.T) {
@@ -142,11 +272,12 @@ func TestPlaces_TooMany(t *testing.T) {
 	_, err := h.store.SavePlace(ctx, userID, "Last", oasis)
 	require.NoError(t, err)
 	h.text("Work")
-	requireContains(t, h.last(), "You already have 10 saved places, the most I can keep. Delete one first.\n\nYour places")
+	requireContains(t, h.last(), "You already have 10 saved places, the most I can keep. Delete one first.\n\n"+placesList)
 
 	h.tap("➕ Add place")
 	requireContains(t, h.last(), "You already have 10 saved places")
-	h.tap("🗑 Last")
+	h.tap("📍 Last")
+	h.tap("🗑 Delete")
 	h.tap("➕ Add place")
 	requireContains(t, h.last(), "Which place do you want to save?")
 }
@@ -156,19 +287,14 @@ func TestPlaces_Delete(t *testing.T) {
 	h.addPlace()
 	h.text("Work")
 	sent := h.sender.count()
-	del, ok := h.sender.button(sent, "🗑 Work")
-	require.True(t, ok)
-	h.tap("🗑 Work")
-	require.Equal(t, "Deleted Work.", h.notice)
+	h.tap("📍 Work")
+	h.tap("🗑 Delete")
+	require.Equal(t, "Deleted <b>Work</b>.\n\n"+placesList, h.last())
 	require.Equal(t, sent, h.sender.count(), "edited in place")
 	require.Equal(t, []string{"🏠 Set home", "➕ Add place"}, h.labels())
 	require.Empty(t, h.savedPlaces())
 
-	h.tapOn(sent, del.Data) // a second tap before the edit showed
-	require.Equal(t, "That place was removed.", h.notice)
-	require.Equal(t, []string{"🏠 Set home", "➕ Add place"}, h.labels())
-
-	h.tapOn(sent, "del:x")
+	h.tapOn(sent, "sp:x")
 	require.Equal(t, "This button has expired.", h.notice)
 }
 
@@ -190,18 +316,19 @@ func TestPlaces_DeleteInUse(t *testing.T) {
 	_, err = h.store.ScheduleTrip(ctx, userID, from)
 	require.NoError(t, err)
 
-	h.tap("🗑 Work")
+	h.tap("📍 Work")
+	h.tap("🗑 Delete")
 	requireContains(t, h.last(), "<b>Work</b> is used by your trip to <b>OASIS LRT STATION (PE6)</b> by 13:00 today (Wed 16 Dec) and 1 other trip. "+
-		"Cancel them with /trips first, or wait until the arrival time.\n\nYour places")
+		"Cancel them with /trips first, or wait until the arrival time.\n\n📍 <b>Work</b>")
 	require.Len(t, h.savedPlaces(), 1)
 
 	_, err = h.store.CancelTrip(ctx, userID, first)
 	require.NoError(t, err)
 	h.clock.Set(at(t, "13:59")) // the other is under way
-	h.tap("🗑 Work")
+	h.tap("🗑 Delete")
 	requireContains(t, h.last(), "is used by your trip to <b>BARTLEY MRT STATION (CC12)</b> by 14:00 today (Wed 16 Dec). Cancel it")
 
 	h.clock.Set(at(t, "14:00"))
-	h.tap("🗑 Work")
+	h.tap("🗑 Delete")
 	require.Empty(t, h.savedPlaces())
 }

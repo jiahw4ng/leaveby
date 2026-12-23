@@ -52,6 +52,7 @@ const (
 	textTripOver        = "This trip is no longer scheduled."
 
 	textAskSave   = "Which place do you want to save? Send a place name, postal code or address, or share a location."
+	textPlaces    = "Your places. Tap one to see or change it."
 	textPlaceGone = "That place was removed."
 
 	textPrefsUnchanged = "OK, your preferences are unchanged."
@@ -111,23 +112,25 @@ func noMatchText(query string) string {
 		"You can also send a postal code or share a location."
 }
 
-// confirmPlaceText asks whether p is the place meant (UC07 3), and for a
-// home that would replace another, whether to replace it (UC08 4).
-func confirmPlaceText(purpose string, p core.Place, home *core.Place) string {
+// confirmPlaceText asks whether the pending place is the one meant (UC07 3),
+// and for one that would replace another, whether to (UC08 4, UC10).
+func confirmPlaceText(place placeData, home *core.Place) string {
 	var q string
 	switch {
-	case purpose == placeHome && home != nil:
+	case place.For == placeHome && home != nil:
 		q = "Replace your home, <b>" + placeName(*home) + "</b>, with this place?"
-	case purpose == placeHome:
+	case place.For == placeHome:
 		q = "Set this as your home?"
-	case purpose == placeStart:
+	case place.For == placeStart:
 		q = "Start from here?"
-	case purpose == placeSave:
+	case place.For == placeSave && place.SavedID != 0:
+		q = "Change the location of <b>" + esc(place.Label) + "</b> to this place?"
+	case place.For == placeSave:
 		q = "Save this place?"
 	default:
 		q = "Is this where you're going?"
 	}
-	return q + "\n\n" + placeBlock(p)
+	return q + "\n\n" + placeBlock(*place.Pending)
 }
 
 func chosenPlaceText(p core.Place) string { return "📍 " + placeBlock(p) }
@@ -165,30 +168,36 @@ func candidatesText(purpose string, cands []core.Place, more bool) string {
 	return b.String()
 }
 
-// placesText lists home and the saved places (UC10 2).
-func placesText(home *core.Place, page placesPage) string {
-	var b strings.Builder
-	if page.note != "" {
-		b.WriteString(page.note + "\n\n")
-	}
-	b.WriteString("Your places\n\n🏠 <b>" + homeLabel + "</b>\n")
-	if home == nil {
-		b.WriteString("Not set yet")
-	} else {
-		b.WriteString(placeName(*home))
-	}
-	for _, p := range page.saved {
-		b.WriteString("\n\n📍 <b>" + esc(p.Label) + "</b>\n" + placeName(p.Place))
-	}
-	if len(page.saved) > 0 {
-		b.WriteString("\n\nTap 🗑 to delete a place.")
-	}
-	return b.String()
+// savedPlaceText shows home or one saved place (UC10 4).
+func savedPlaceText(p core.SavedPlace, note string) string {
+	icon := lo.Ternary(p.ID == 0, "🏠", "📍")
+	return under(note, icon+" <b>"+esc(p.Label)+"</b>\n\n"+placeBlock(p.Place))
 }
 
-// askLabelText asks for the label to save p under (UC10 3a).
-func askLabelText(p core.Place) string {
-	return fmt.Sprintf("Enter a label for this location: <b>%s</b>. Keep it within %d characters (emojis allowed).", placeName(p), maxLabel)
+// under puts text under an optional note.
+func under(note, text string) string {
+	if note == "" {
+		return text
+	}
+	return note + "\n\n" + text
+}
+
+func askMoveText(label string) string {
+	return "What is the new location of <b>" + esc(label) + "</b>? Send a place name, postal code or address, or share a location."
+}
+
+func movedPlaceText(label string) string {
+	return "Changed the location of <b>" + esc(label) + "</b>. Trips already scheduled keep the old one."
+}
+
+// askLabelText asks for the label to save the pending place under, or a new
+// one for the saved place being edited.
+func askLabelText(place placeData) string {
+	ask := "Enter a new label for <b>" + esc(place.Label) + "</b>."
+	if place.SavedID == 0 {
+		ask = "Enter a label for this location: <b>" + placeName(*place.Pending) + "</b>."
+	}
+	return fmt.Sprintf("%s Keep it within %d characters (emojis allowed).", ask, maxLabel)
 }
 
 func labelTakenText(label string) string {
@@ -201,15 +210,15 @@ func tooManyPlacesText() string {
 	return fmt.Sprintf("You already have %d saved places, the most I can keep. Delete one first.", MaxSavedPlaces)
 }
 
-// placeInUseText refuses to delete p, naming the trips that use it.
-func placeInUseText(p core.SavedPlace, trips []Trip, now time.Time) string {
+// placeInUseText refuses to delete a saved place, naming the trips that use it.
+func placeInUseText(label string, trips []Trip, now time.Time) string {
 	t, them := trips[0], "it"
 	used := fmt.Sprintf("your trip to <b>%s</b> by %s %s", placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
 	if n := len(trips) - 1; n > 0 {
 		used += fmt.Sprintf(" and %d other %s", n, lo.Ternary(n == 1, "trip", "trips"))
 		them = "them"
 	}
-	return fmt.Sprintf("<b>%s</b> is used by %s. Cancel %s with /trips first, or wait until the arrival time.", esc(p.Label), used, them)
+	return fmt.Sprintf("<b>%s</b> is used by %s. Cancel %s with /trips first, or wait until the arrival time.", esc(label), used, them)
 }
 
 func homeSetText(p core.Place, planning bool) string {

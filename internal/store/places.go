@@ -29,15 +29,8 @@ func (s *Store) SavedPlaces(ctx context.Context, telegramID int64) ([]core.Saved
 // SavePlace saves p under label (see bot.Store).
 func (s *Store) SavePlace(ctx context.Context, telegramID int64, label string, p core.Place) (int64, error) {
 	var id int64
-	err := s.inTx(ctx, func(_ pgx.Tx, q *storedb.Queries) error {
-		u, err := q.GetUser(ctx, telegramID)
-		if err != nil {
-			return fmt.Errorf("user %d: %w", telegramID, err)
-		}
-		if err := q.LockUser(ctx, u.ID); err != nil {
-			return err
-		}
-		n, err := q.CountSavedPlaces(ctx, storedb.CountSavedPlacesParams{UserID: u.ID, Label: label})
+	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
+		n, err := q.CountSavedPlaces(ctx, storedb.CountSavedPlacesParams{UserID: userID, Label: label})
 		switch {
 		case err != nil:
 			return err
@@ -47,7 +40,7 @@ func (s *Store) SavePlace(ctx context.Context, telegramID int64, label string, p
 			return bot.ErrTooManyPlaces
 		}
 		id, err = q.InsertSavedPlace(ctx, storedb.InsertSavedPlaceParams{
-			UserID:     u.ID,
+			UserID:     userID,
 			SavedLabel: label,
 			Label:      str(p.Name),
 			Lat:        p.LatLng.Lat,
@@ -63,12 +56,50 @@ func (s *Store) SavePlace(ctx context.Context, telegramID int64, label string, p
 	return id, nil
 }
 
-// DeletePlace deletes the user's saved place, or returns the trips that keep
-// it (see bot.Store). ScheduleTrip locks the user too, so no trip can start
-// using the place between the check and the deletion.
-func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
-	var inUse []bot.Trip
-	err := s.inTx(ctx, func(_ pgx.Tx, q *storedb.Queries) error {
+// RenamePlace changes a saved place's label (see bot.Store).
+func (s *Store) RenamePlace(ctx context.Context, telegramID, placeID int64, label string) (bool, error) {
+	var n int64
+	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
+		c, err := q.CountSavedPlaces(ctx, storedb.CountSavedPlacesParams{UserID: userID, Label: label, ExceptID: placeID})
+		if err != nil {
+			return err
+		}
+		if c.WithLabel > 0 {
+			return bot.ErrLabelTaken
+		}
+		n, err = q.RenamePlace(ctx, storedb.RenamePlaceParams{ID: placeID, UserID: userID, SavedLabel: label})
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: rename place %d: %w", placeID, err)
+	}
+	return n > 0, nil
+}
+
+// MovePlace changes where a saved place is (see bot.Store).
+func (s *Store) MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place) (bool, error) {
+	var n int64
+	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
+		if err := q.DetachTrips(ctx, storedb.DetachTripsParams{PlaceID: placeID, UserID: userID}); err != nil {
+			return err
+		}
+		var err error
+		n, err = q.MovePlace(ctx, storedb.MovePlaceParams{
+			ID: placeID, UserID: userID,
+			Label: str(p.Name), Lat: p.LatLng.Lat, Lng: p.LatLng.Lng, Address: str(p.Address), PostalCode: str(p.PostalCode),
+		})
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: move place %d: %w", placeID, err)
+	}
+	return n > 0, nil
+}
+
+// inUserTx runs f in a transaction with the user's row locked, so what f
+// checks about their trips and places still holds when it writes.
+func (s *Store) inUserTx(ctx context.Context, telegramID int64, f func(q *storedb.Queries, userID int64) error) error {
+	return s.inTx(ctx, func(_ pgx.Tx, q *storedb.Queries) error {
 		u, err := q.GetUser(ctx, telegramID)
 		if err != nil {
 			return fmt.Errorf("user %d: %w", telegramID, err)
@@ -76,6 +107,16 @@ func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now 
 		if err := q.LockUser(ctx, u.ID); err != nil {
 			return err
 		}
+		return f(q, u.ID)
+	})
+}
+
+// DeletePlace deletes the user's saved place, or returns the trips that keep
+// it (see bot.Store). ScheduleTrip locks the user too, so no trip can start
+// using the place between the check and the deletion.
+func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
+	var inUse []bot.Trip
+	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
 		rows, err := q.ListTripsUsingPlace(ctx, storedb.ListTripsUsingPlaceParams{TelegramUserID: telegramID, PlaceID: placeID, Now: now})
 		if err != nil {
 			return err
@@ -84,7 +125,7 @@ func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now 
 			inUse = lo.Map(rows, func(r storedb.ListTripsUsingPlaceRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) })
 			return nil
 		}
-		return q.UnsavePlace(ctx, storedb.UnsavePlaceParams{ID: placeID, UserID: u.ID})
+		return q.UnsavePlace(ctx, storedb.UnsavePlaceParams{ID: placeID, UserID: userID})
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: delete place %d: %w", placeID, err)

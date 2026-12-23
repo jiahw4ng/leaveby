@@ -119,7 +119,7 @@ var ErrSamePlace = errors.New("the trip starts and ends at the same place")
 // MaxSavedPlaces is the most places a user may save, not counting home.
 const MaxSavedPlaces = 10
 
-// Store.SavePlace's refusals.
+// The refusals of Store.SavePlace and RenamePlace.
 var (
 	ErrTooManyPlaces = errors.New("too many saved places") // the user has MaxSavedPlaces
 	ErrLabelTaken    = errors.New("label taken")           // by another saved place, ignoring case
@@ -162,6 +162,13 @@ type Store interface {
 	// SavePlace saves p under label and returns its ID, or ErrLabelTaken or
 	// ErrTooManyPlaces. The user must exist.
 	SavePlace(ctx context.Context, telegramID int64, label string, p core.Place) (id int64, err error)
+	// RenamePlace changes the label of the user's saved place placeID, or
+	// returns ErrLabelTaken. ok is false if the place is gone.
+	RenamePlace(ctx context.Context, telegramID, placeID int64, label string) (ok bool, err error)
+	// MovePlace makes the user's saved place placeID the place p, keeping its
+	// ID and label. Trips already scheduled from or to it stay as they were
+	// planned, and no longer use it. ok is false if the place is gone.
+	MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place) (ok bool, err error)
 	// DeletePlace deletes the user's saved place placeID, unless trips that
 	// are scheduled or under way at now start or end there: it returns those,
 	// the soonest first, and keeps the place. A place already gone, or not

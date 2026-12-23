@@ -24,23 +24,31 @@ const (
 	homeLabel = "Home"
 )
 
-// placesPage is what stepPlaces shows, found before it is shown.
+// placesPage is what stepPlaces and stepSavedPlace show, found before they are
+// shown.
 type placesPage struct {
-	saved []core.SavedPlace
-	note  string // said above the places; empty for none
+	saved []core.SavedPlace // stepPlaces: all of them
+	open  core.SavedPlace   // stepSavedPlace: the one; home has no ID
+	note  string            // said first; empty for none
 }
 
-// placesBehaviour is stepPlaces: home and the saved places, to change, add to
-// or delete from (UC10).
+// placesBehaviour is stepPlaces: a button for home and each saved place, and
+// one to add another (UC10 2).
 func placesBehaviour() stepBehaviour {
 	return stepBehaviour{view: placesView, onButton: (*session).placesButton}
 }
 
-// placeLabelBehaviour is stepPlaceLabel: it waits for the label to save a
-// place under.
+// savedPlaceBehaviour is stepSavedPlace: home or one saved place, with buttons
+// to edit it (UC10 4).
+func savedPlaceBehaviour() stepBehaviour {
+	return stepBehaviour{view: savedPlaceView, onButton: (*session).savedPlaceButton}
+}
+
+// placeLabelBehaviour is stepPlaceLabel: it waits for the label of a place
+// being saved, or a new one for a saved place.
 func placeLabelBehaviour() stepBehaviour {
 	return stepBehaviour{
-		view:    func(s *session) Message { return Message{Text: askLabelText(*s.conv.Place.Pending)} },
+		view:    func(s *session) Message { return Message{Text: askLabelText(s.conv.Place)} },
 		onInput: (*session).labelInput,
 	}
 }
@@ -56,24 +64,64 @@ func (s *session) showPlaces(ctx context.Context, note string) error {
 	}
 	s.conv = Conversation{Flow: flowPlaces}
 	s.places = placesPage{saved: saved, note: note}
-	return s.showNextStep(ctx, stepPlaces)
+	return s.showPage(ctx, stepPlaces)
 }
 
+// showPlace opens the saved place id, or home if it is 0. A place deleted
+// since its button was shown gets the list instead.
+func (s *session) showPlace(ctx context.Context, id int64, note string) error {
+	open := core.SavedPlace{Label: homeLabel}
+	if id == 0 {
+		open.Place = *s.user.Home
+	} else {
+		saved, err := s.b.Store.SavedPlaces(ctx, s.user.TelegramID)
+		if err != nil {
+			return err
+		}
+		var ok bool
+		if open, ok = lo.Find(saved, func(p core.SavedPlace) bool { return p.ID == id }); !ok {
+			return s.placeGone(ctx)
+		}
+	}
+	s.conv = Conversation{Flow: flowPlaces, Place: placeData{SavedID: id, Label: open.Label}}
+	s.places = placesPage{open: open, note: note}
+	return s.showPage(ctx, stepSavedPlace)
+}
+
+// showPage shows step in the tapped message, over anything already said in
+// this tap, or in a new message for typed input.
+func (s *session) showPage(ctx context.Context, step string) error {
+	if s.tap.id != 0 {
+		return s.redoStep(ctx, s.tap.id, step, "")
+	}
+	return s.showNextStep(ctx, step)
+}
+
+func (s *session) placeGone(ctx context.Context) error { return s.showPlaces(ctx, textPlaceGone) }
+
 func placesView(s *session) Message {
-	rows := [][]Button{
-		{{Text: lo.Ternary(s.user.Home == nil, "🏠 Set home", "🏠 Change home"), Data: cbPlaceHome}},
-		{{Text: "➕ Add place", Data: cbPlaceAdd}},
+	row := func(text string, id int64) []Button {
+		return []Button{{Text: text, Data: cbPlace + ":" + strconv.FormatInt(id, 10)}}
 	}
+	rows := [][]Button{row(lo.Ternary(s.user.Home == nil, "🏠 Set home", "🏠 "+homeLabel), 0)}
 	for _, p := range s.places.saved {
-		rows = append(rows, []Button{{Text: "🗑 " + p.Label, Data: cbPlaceDelete + ":" + strconv.FormatInt(p.ID, 10)}})
+		rows = append(rows, row("📍 "+p.Label, p.ID))
 	}
-	return Message{Text: placesText(s.user.Home, s.places), Buttons: rows}
+	rows = append(rows, []Button{{Text: "➕ Add place", Data: cbPlaceAdd}})
+	return Message{Text: under(s.places.note, textPlaces), Buttons: rows}
 }
 
 func (s *session) placesButton(ctx context.Context, key, value string) (bool, error) {
 	switch key {
-	case cbPlaceHome:
-		return true, s.startHome(ctx)
+	case cbPlace:
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return false, nil
+		}
+		if id == 0 && s.user.Home == nil {
+			return true, s.askPlace(ctx, placeHome)
+		}
+		return true, s.showPlace(ctx, id, "")
 	case cbPlaceAdd:
 		saved, err := s.b.Store.SavedPlaces(ctx, s.user.TelegramID)
 		if err != nil {
@@ -83,59 +131,103 @@ func (s *session) placesButton(ctx context.Context, key, value string) (bool, er
 			return true, s.showPlaces(ctx, tooManyPlacesText())
 		}
 		return true, s.askPlace(ctx, placeSave)
-	case cbPlaceDelete:
-		id, err := strconv.ParseInt(value, 10, 64)
-		if err != nil {
-			return false, nil
-		}
-		return true, s.deletePlace(ctx, id)
 	default:
 		return false, nil
 	}
 }
 
-// deletePlace deletes a saved place, unless a trip still uses it, and shows
-// the places again.
-func (s *session) deletePlace(ctx context.Context, id int64) error {
-	saved, err := s.b.Store.SavedPlaces(ctx, s.user.TelegramID)
-	if err != nil {
-		return err
+// savedPlaceView shows the open place. Home has no label to edit and cannot
+// be deleted, since trips need a start.
+func savedPlaceView(s *session) Message {
+	move := []Button{{Text: "📍 Edit location", Data: cbPlaceMove}}
+	back := []Button{{Text: "⬅ Back", Data: cbBack}}
+	rows := [][]Button{move, back}
+	if s.places.open.ID != 0 {
+		rows = [][]Button{
+			{{Text: "✏️ Edit label", Data: cbPlaceLabel}},
+			move,
+			{{Text: "🗑 Delete", Data: cbPlaceDelete}},
+			back,
+		}
 	}
-	p, ok := lo.Find(saved, func(p core.SavedPlace) bool { return p.ID == id })
-	if !ok {
-		s.tap.notice = textPlaceGone
-		return s.showPlaces(ctx, "")
+	return Message{Text: savedPlaceText(s.places.open, s.places.note), Buttons: rows}
+}
+
+func (s *session) savedPlaceButton(ctx context.Context, key, _ string) (bool, error) {
+	open := s.conv.Place
+	isHome := open.SavedID == 0
+	switch {
+	case key == cbBack:
+		return true, s.showPlaces(ctx, "")
+	case key == cbPlaceMove && isHome:
+		return true, s.askPlace(ctx, placeHome)
+	case key == cbPlaceMove:
+		s.conv.Place = placeData{For: placeSave, SavedID: open.SavedID, Label: open.Label}
+		return true, s.showNextStep(ctx, stepPlace)
+	case key == cbPlaceLabel && !isHome:
+		return true, s.showNextStep(ctx, stepPlaceLabel)
+	case key == cbPlaceDelete && !isHome:
+		return true, s.deletePlace(ctx, open.SavedID, open.Label)
+	default:
+		return false, nil
 	}
+}
+
+// deletePlace deletes a saved place and goes back to the list, unless a trip
+// still uses it.
+func (s *session) deletePlace(ctx context.Context, id int64, label string) error {
 	inUse, err := s.b.Store.DeletePlace(ctx, s.user.TelegramID, id, s.now())
 	if err != nil {
 		return err
 	}
 	if len(inUse) > 0 {
-		return s.showPlaces(ctx, placeInUseText(p, inUse, s.now()))
+		return s.showPlace(ctx, id, placeInUseText(label, inUse, s.now()))
 	}
-	s.tap.notice = "Deleted " + p.Label + "."
-	return s.showPlaces(ctx, "")
+	return s.showPlaces(ctx, "Deleted <b>"+esc(label)+"</b>.")
 }
 
-// labelInput saves the pending place under the label typed. A label that
-// cannot be used gets the same question again.
+// movePlace makes p the location of the saved place being edited.
+func (s *session) movePlace(ctx context.Context, p core.Place) error {
+	id, label := s.conv.Place.SavedID, s.conv.Place.Label
+	ok, err := s.b.Store.MovePlace(ctx, s.user.TelegramID, id, p)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return s.placeGone(ctx)
+	}
+	return s.showPlace(ctx, id, movedPlaceText(label))
+}
+
+// labelInput saves the pending place under the label typed, or gives it to
+// the saved place being edited. A label that cannot be used gets the same
+// question again.
 func (s *session) labelInput(ctx context.Context, text string, _ *core.LatLng) error {
-	p := *s.conv.Place.Pending
+	place := s.conv.Place
 	label := strings.Join(strings.Fields(text), " ")
 	if label == "" || uniseg.GraphemeClusterCount(label) > maxLabel || utf8.RuneCountInString(label) > maxLabelRunes {
 		return s.showNextStep(ctx, stepPlaceLabel)
 	}
-	err := ErrLabelTaken
-	if !strings.EqualFold(label, homeLabel) {
-		_, err = s.b.Store.SavePlace(ctx, s.user.TelegramID, label, p)
+	err, found := ErrLabelTaken, true
+	switch {
+	case strings.EqualFold(label, homeLabel):
+	case place.SavedID != 0:
+		found, err = s.b.Store.RenamePlace(ctx, s.user.TelegramID, place.SavedID, label)
+	default:
+		_, err = s.b.Store.SavePlace(ctx, s.user.TelegramID, label, *place.Pending)
 	}
 	switch {
 	case errors.Is(err, ErrLabelTaken):
-		return s.sayWithoutButtons(ctx, Message{Text: labelTakenText(label) + "\n\n" + askLabelText(p)})
+		return s.sayWithoutButtons(ctx, Message{Text: labelTakenText(label) + "\n\n" + askLabelText(place)})
 	case errors.Is(err, ErrTooManyPlaces):
 		return s.showPlaces(ctx, tooManyPlacesText())
 	case err != nil:
 		return err
+	case !found:
+		return s.placeGone(ctx)
+	case place.SavedID != 0:
+		return s.showPlace(ctx, place.SavedID, "Label changed.")
+	default:
+		return s.showPlaces(ctx, placeSavedText(label))
 	}
-	return s.showPlaces(ctx, placeSavedText(label))
 }

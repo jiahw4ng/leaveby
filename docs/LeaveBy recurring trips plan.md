@@ -45,9 +45,10 @@
 - A river job, `PlanRecurring`, runs at arrival time minus (2 h + lead time) on each selected day. It plans with `Planner.Plan`, takes the top option, schedules an ordinary trip linked to the series, then reschedules itself for the next selected day. On no route, Google down or the 10-trip cap, it sends "Couldn't plan today's trip" and the series continues.
 
 ## 6. Manage places
-- Shows home and saved places. Buttons: 🏠 Change home (the existing UC08 flow), ➕ Add place, and 🗑 beside each saved place.
+- Shows a button for home and each saved place, and ➕ Add place. Tapping a place shows its label and full address, with ✏️ Edit label, 📍 Edit location, 🗑 Delete and ⬅ Back. Home has only 📍 Edit location (the existing UC08 flow) and ⬅ Back.
+- Editing a location keeps the place's ID. Trips already scheduled keep the old location.
 - Add place: UC07 for the place, then the same label prompt as section 4. At most 10 saved places.
-- Backed by `core.SavedPlace{ID, Label, Place}`, a unique index on `places (user_id, lower(label))` where a label is set, and Store methods `SavedPlaces`, `SavePlace`, `DeletePlace`.
+- Backed by `core.SavedPlace{ID, Label, Place}`, a unique index on `places (user_id, lower(label))` where a label is set, and Store methods `SavedPlaces`, `SavePlace`, `RenamePlace`, `MovePlace`, `DeletePlace`.
 - A trip that starts or ends at a saved place points at that place's row (`core.Place` gains `SavedID`; `ScheduleTrip` and `SaveRecurringTrip` use it instead of inserting a copy). In the same transaction, `DeletePlace` refuses while a scheduled or under-way trip or a recurring series starts or ends there. The user is told which ones ("Used by your Mon, Wed trip to NUS and 1 other trip. Cancel or delete them first.") and the place stays.
 
 ## 7. Same start and destination
@@ -89,7 +90,7 @@ Before the chooser, which lists saved places and reuses the label prompt.
 - [x] Store and MemStore: `SavedPlaces`, `SavePlace` (at most 10) and `DeletePlace` (refused while a trip uses the place)
 - [x] `ScheduleTrip`: point at the saved place's row, and refuse the same start and destination
 - [x] Bot: `place_label` step, with `uniseg` counting characters
-- [x] Bot: /places with Change home, Add place and 🗑, and /home as an alias
+- [x] Bot: /places with Add place and a page per place (Edit label, Edit location, Delete), and /home as an alias
 - [x] Tests: labels (too long, empty, duplicate, emoji), adding, deleting, deleting a place in use
 - [x] Docs: UC08, a new use case for managing places, data model
 
@@ -106,7 +107,7 @@ Before recurring trips, which use the same chooser.
 ### Phase 4: Recurring trips (section 5, recurring part of 3)
 Decide first:
 - [ ] What does "Skip next" change? A trip is only created about 2 hours before it is due, so usually there is no trip to cancel yet. Suggestion: store the skipped date on the series, and also cancel that day's trip if it exists
-- [ ] When the user changes home, does a series that uses Home follow it? Changing home adds a new `places` row, so a series would keep the old address. Suggestion: follow the new home
+- [ ] When the user changes home, does a series that uses Home follow it? Changing home adds a new `places` row, so a series would keep the old address. Suggestion: follow the new home, as a series that uses a saved place will follow its edits (the place keeps its row)
 
 Storage and job:
 - [ ] Migration 00004: `recurring_trips` and `trips.recurring_trip_id`

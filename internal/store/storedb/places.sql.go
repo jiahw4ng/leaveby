@@ -11,14 +11,15 @@ import (
 
 const countSavedPlaces = `-- name: CountSavedPlaces :one
 SELECT count(*) AS total,
-       count(*) FILTER (WHERE lower(saved_label) = lower($1::text)) AS with_label
+       count(*) FILTER (WHERE lower(saved_label) = lower($1::text) AND id <> $2) AS with_label
 FROM places
-WHERE user_id = $2 AND saved_label IS NOT NULL
+WHERE user_id = $3 AND saved_label IS NOT NULL
 `
 
 type CountSavedPlacesParams struct {
-	Label  string
-	UserID int64
+	Label    string
+	ExceptID int64
+	UserID   int64
 }
 
 type CountSavedPlacesRow struct {
@@ -26,11 +27,41 @@ type CountSavedPlacesRow struct {
 	WithLabel int64
 }
 
+// CountSavedPlaces counts the user's saved places, and those but except_id
+// with a label.
 func (q *Queries) CountSavedPlaces(ctx context.Context, arg CountSavedPlacesParams) (CountSavedPlacesRow, error) {
-	row := q.db.QueryRow(ctx, countSavedPlaces, arg.Label, arg.UserID)
+	row := q.db.QueryRow(ctx, countSavedPlaces, arg.Label, arg.ExceptID, arg.UserID)
 	var i CountSavedPlacesRow
 	err := row.Scan(&i.Total, &i.WithLabel)
 	return i, err
+}
+
+const detachTrips = `-- name: DetachTrips :exec
+WITH copy AS (
+    INSERT INTO places (user_id, label, lat, lng, address, postal_code)
+    SELECT p.user_id, p.label, p.lat, p.lng, p.address, p.postal_code
+    FROM places p
+    WHERE p.id = $1 AND p.user_id = $2
+      AND EXISTS (SELECT 1 FROM trips t WHERE t.origin_place_id = p.id OR t.dest_place_id = p.id)
+    RETURNING id
+)
+UPDATE trips t
+SET origin_place_id = CASE WHEN t.origin_place_id = $1 THEN copy.id ELSE t.origin_place_id END,
+    dest_place_id   = CASE WHEN t.dest_place_id = $1 THEN copy.id ELSE t.dest_place_id END
+FROM copy
+WHERE t.origin_place_id = $1 OR t.dest_place_id = $1
+`
+
+type DetachTripsParams struct {
+	PlaceID int64
+	UserID  int64
+}
+
+// DetachTrips gives the trips that start or end at a saved place a copy of it
+// of their own, so that moving the place leaves them as planned.
+func (q *Queries) DetachTrips(ctx context.Context, arg DetachTripsParams) error {
+	_, err := q.db.Exec(ctx, detachTrips, arg.PlaceID, arg.UserID)
+	return err
 }
 
 const insertSavedPlace = `-- name: InsertSavedPlace :one
@@ -111,6 +142,56 @@ func (q *Queries) ListSavedPlaces(ctx context.Context, telegramUserID int64) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const movePlace = `-- name: MovePlace :execrows
+UPDATE places SET label = $3, lat = $4, lng = $5, address = $6, postal_code = $7
+WHERE id = $1 AND user_id = $2 AND saved_label IS NOT NULL
+`
+
+type MovePlaceParams struct {
+	ID         int64
+	UserID     int64
+	Label      *string
+	Lat        float64
+	Lng        float64
+	Address    *string
+	PostalCode *string
+}
+
+func (q *Queries) MovePlace(ctx context.Context, arg MovePlaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, movePlace,
+		arg.ID,
+		arg.UserID,
+		arg.Label,
+		arg.Lat,
+		arg.Lng,
+		arg.Address,
+		arg.PostalCode,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const renamePlace = `-- name: RenamePlace :execrows
+UPDATE places SET saved_label = $1::text
+WHERE id = $2 AND user_id = $3 AND saved_label IS NOT NULL
+`
+
+type RenamePlaceParams struct {
+	SavedLabel string
+	ID         int64
+	UserID     int64
+}
+
+func (q *Queries) RenamePlace(ctx context.Context, arg RenamePlaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renamePlace, arg.SavedLabel, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const unsavePlace = `-- name: UnsavePlace :exec

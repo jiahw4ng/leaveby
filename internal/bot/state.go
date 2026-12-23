@@ -23,8 +23,8 @@ type Conversation struct {
 
 // Flows.
 const (
-	flowHome   = "set_home"  // /start, and Change home on /places (UC08)
-	flowPlaces = "places"    // /places (UC10)
+	flowHome   = "set_home"  // /start, for a user without a home (UC08)
+	flowPlaces = "places"    // /places (UC10, UC08)
 	flowPlan   = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
 	flowPrefs  = "prefs"     // /prefs (UC05)
 )
@@ -34,8 +34,9 @@ const (
 	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
 	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
 	stepPlaceConfirm = "place_confirm" // one place shown, Yes or No (UC07 3)
-	stepPlaces       = "places"        // home and saved places shown (UC10 2)
-	stepPlaceLabel   = "place_label"   // waiting for the label to save a place under (UC10 3a)
+	stepPlaces       = "places"        // home and saved places as buttons (UC10 2)
+	stepSavedPlace   = "saved_place"   // home or one saved place shown, with buttons to edit it (UC10 4)
+	stepPlaceLabel   = "place_label"   // waiting for a saved place's label (UC10)
 	stepDay          = "day"           // arrival day picker
 	stepHour         = "hour"          // arrival hour picker
 	stepMinute       = "minute"        // arrival minute picker
@@ -66,6 +67,10 @@ type placeData struct {
 	Change bool `json:"change,omitempty"`
 	// More is set when places other than Candidates matched too.
 	More bool `json:"more,omitempty"`
+	// SavedID and Label are the saved place shown or being edited. They are
+	// empty for home, and for a place not saved yet.
+	SavedID int64  `json:"saved_id,omitempty"`
+	Label   string `json:"label,omitempty"`
 	// Retry is set once the user has turned down the places found.
 	Retry bool `json:"retry,omitempty"`
 }
@@ -108,23 +113,25 @@ type keptSafe struct {
 const (
 	cbYes         = "yes"
 	cbNo          = "no"
-	cbBack        = "back"    // the time picker's previous step, or the route options
-	cbPick        = "pick"    // pick:<index> or pick:none
-	cbPickNone    = "none"    // the value of pick:none
-	cbDay         = "day"     // day:0 today, day:1 tomorrow
-	cbHour        = "hr"      // hr:<0-23>
-	cbMinute      = "min"     // min:<00-50>
-	cbOption      = "opt"     // opt:<index>
-	cbStartElse   = "start"   // start somewhere other than home (UC01 1b)
-	cbStartHome   = "home"    // start from home again, when changing the start
-	cbChangeFrom  = "from"    // change the start, from the route options
-	cbChangeTo    = "to"      // change the destination, from the route options
-	cbChangeTime  = "when"    // change the arrival time, from the route options
-	cbPlaceHome   = "sethome" // set or change home, from the saved places
-	cbPlaceAdd    = "add"     // save another place
-	cbPlaceDelete = "del"     // del:<place ID>
-	cbAlert       = "alert"   // set an alert for the chosen route (UC02)
-	cbPref        = "pref"    // pref:<field>[:<value>], see prefs.go (UC05)
+	cbBack        = "back"  // the time picker's previous step, or the route options
+	cbPick        = "pick"  // pick:<index> or pick:none
+	cbPickNone    = "none"  // the value of pick:none
+	cbDay         = "day"   // day:0 today, day:1 tomorrow
+	cbHour        = "hr"    // hr:<0-23>
+	cbMinute      = "min"   // min:<00-50>
+	cbOption      = "opt"   // opt:<index>
+	cbStartElse   = "start" // start somewhere other than home (UC01 1b)
+	cbStartHome   = "home"  // start from home again, when changing the start
+	cbChangeFrom  = "from"  // change the start, from the route options
+	cbChangeTo    = "to"    // change the destination, from the route options
+	cbChangeTime  = "when"  // change the arrival time, from the route options
+	cbPlace       = "sp"    // sp:<saved place ID>, or sp:0 for home
+	cbPlaceAdd    = "add"   // save another place
+	cbPlaceLabel  = "label" // edit the label of the place shown
+	cbPlaceMove   = "move"  // edit the location of the place shown
+	cbPlaceDelete = "del"   // delete the place shown
+	cbAlert       = "alert" // set an alert for the chosen route (UC02)
+	cbPref        = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
 	// trip:<trip ID>:<action>, or trip:list. These belong to the user's
 	// trips, not the current flow, so they work at any time (UC09).
 	cbTrip       = "trip"

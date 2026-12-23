@@ -440,7 +440,7 @@ Notes:
 
 - **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before `/plan`.
 - **users.lead\_minutes:** `bot.User.LeadMin`, not part of `core.Prefs`, since routing does not use it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
-- **places.saved\_label:** set on a saved place, at most 10 per user (`bot.MaxSavedPlaces`). A trip from or to a saved place points at that row, so `DeletePlace` can refuse while a trip uses it. Deleting only clears the label, since past trips may refer to the row.
+- **places.saved\_label:** set on a saved place, at most 10 per user (`bot.MaxSavedPlaces`). A trip from or to a saved place points at that row, so `DeletePlace` can refuse while a trip uses it. Deleting only clears the label, since past trips may refer to the row. Editing the location (`MovePlace`) keeps the row's ID, and first gives the trips using it a copy of the old place, since their routes were planned from it.
 - **trips.alert\_at:** latest departure minus `users.lead_minutes`, recomputed whenever either changes.
 - **trips.status:** `scheduled` while alerts are active. It becomes `on_the_way`, `cancelled` or `missed` from the user's buttons, and `expired` once the latest departure passes. Past trips are kept.
 - **trip\_checks:** one row per recheck. This records how the latest departure moved, which supports the accuracy measurement for the portfolio write-up.
@@ -557,8 +557,9 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Place candidate (UC07) | `pick:<index>` | candidates stored in `conversations.data` |
 | None of these | `pick:none` | none |
 | Route option (UC01) | `opt:<index>` | options stored in `conversations.data` |
-| Set or change home, Add place (UC10) | `sethome`, `add` | none |
-| Delete a saved place (UC10) | `del:<place id>` | `places` |
+| Home or a saved place (UC10) | `sp:0`, `sp:<place id>` | `users`, `places` |
+| Add place (UC10) | `add` | none |
+| Edit label, Edit location, Delete (UC10) | `label`, `move`, `del` | the place open, in `conversations.data` |
 | Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data` |
 | Yes / No | `yes`, `no` | the current conversation step: confirm a place, set an alert, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |

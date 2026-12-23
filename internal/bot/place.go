@@ -14,8 +14,7 @@ import (
 // more, it offers the best ones and invites more detail (2c).
 const maxCandidates = 5
 
-// startHome asks for the home (UC08): /start for a user without one, and
-// Change home on /places.
+// startHome asks a user without a home for it (UC08): /start.
 func (s *session) startHome(ctx context.Context) error {
 	s.conv = Conversation{Flow: flowHome}
 	return s.askPlace(ctx, placeHome)
@@ -38,7 +37,7 @@ func placeConfirmBehaviour() stepBehaviour {
 	return stepBehaviour{
 		view: func(s *session) Message {
 			return Message{
-				Text:    confirmPlaceText(s.conv.Place.For, *s.conv.Place.Pending, s.user.Home),
+				Text:    confirmPlaceText(s.conv.Place, s.user.Home),
 				Buttons: yesNo(),
 			}
 		},
@@ -70,7 +69,7 @@ func placeView(s *session) Message {
 	case place.For == placeHome:
 		return Message{Text: askHomeText(s.user.Home)}
 	case place.For == placeSave:
-		return Message{Text: textAskSave}
+		return Message{Text: lo.Ternary(place.SavedID == 0, textAskSave, askMoveText(place.Label))}
 	case place.For == placeStart && place.Change:
 		m := Message{Text: changeStartText(s.from(), plan.From == nil)}
 		if plan.From != nil {
@@ -239,6 +238,9 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		if err := s.saveUser(ctx); err != nil {
 			return err
 		}
+		if s.conv.Flow == flowPlaces {
+			return s.showPlace(ctx, 0, homeSetText(p, true))
+		}
 		planning := s.conv.Flow == flowPlan
 		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
 			return err
@@ -255,6 +257,9 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		}
 		return s.askPlace(ctx, placeDest)
 	case placeSave:
+		if s.conv.Place.SavedID != 0 {
+			return s.movePlace(ctx, p)
+		}
 		s.conv.Place.Pending = &p
 		return s.showNextStep(ctx, stepPlaceLabel)
 	default: // placeDest
