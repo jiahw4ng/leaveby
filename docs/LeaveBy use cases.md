@@ -220,7 +220,7 @@ flowchart TD
 
 **Preconditions:** The User has a trip with a scheduled alert (UC02), and it is 30 minutes before the latest departure time, or the alert time if that is earlier.
 
-**Guarantees:** The User needs to do nothing to receive alerts. Each trip sends at most one main alert, updates only for meaningful changes, one "leave now" message, and one fallback message if no on-time option remains. Small changes edit the existing alert silently instead of sending a new message.
+**Guarantees:** The User needs to do nothing to receive alerts. Each trip sends at most one main alert, updates only for meaningful changes, one "leave now" message, and one fallback message if no on-time option remains. Small changes edit the existing alert silently instead of sending a new message. Every message names the trip's start, destination and arrival time.
 
 **MSS:**
 

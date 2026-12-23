@@ -307,7 +307,7 @@ func TestWork_NoOnTimeOptionSendsTheFallbackAndEnds(t *testing.T) {
 	h.re.result = &core.RecheckResult{Outcome: core.NoOnTime, Plan: newTrip().Plan, Reason: core.BusLate}
 	require.NoError(t, h.work(), "the job ends")
 	require.Len(t, h.sender.sent, 1)
-	assert.Contains(t, h.sender.sent[0].msg.Text, "No public transport gets you to Oasis by 13:00 now")
+	assert.Contains(t, h.sender.sent[0].msg.Text, "No public transport gets you to Oasis from Bartley by 13:00 now")
 	assert.Equal(t, at(12, 5), h.trip().FallbackSentAt)
 	assert.Equal(t, "expired", h.trip().Status)
 }
