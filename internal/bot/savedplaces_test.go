@@ -147,7 +147,7 @@ func TestPlaces_EditLabel(t *testing.T) {
 	require.Equal(t, []string{"🏠 Set home", "📍 Gym", "📍 Work", "➕ Add place"}, h.labels())
 }
 
-const workWarning = "⚠️ Any trip from or to <b>Work</b> that you haven't left for yet will use the new location too. " +
+const workWarning = "⚠️ Any trip from or to <b>Work</b> that you haven't left for yet will use the new location too, and so will recurring trips. " +
 	"I'll plan it again, so its route and leave time may change."
 
 // workTrip is a harness with home at Bartley, Work saved at Oasis and a trip

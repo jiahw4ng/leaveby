@@ -22,6 +22,7 @@ const (
 	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
 		"/plan – find the latest time to leave\n" +
 		"/trips – see or cancel your scheduled trips\n" +
+		"/recurring – trips that repeat every week\n" +
 		"/places – your home and saved places\n" +
 		"/prefs – change your route and alert settings\n" +
 		"/cancel – stop what you're doing"
@@ -83,7 +84,7 @@ func placeBlock(p core.Place) string {
 
 func welcomeBackText(home core.Place) string {
 	return "Welcome back. Your home is <b>" + placeName(home) + "</b>.\n\n" +
-		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/places – your home and saved places\n/prefs – change your settings"
+		"/plan – find the latest time to leave\n/trips – see or cancel your trips\n/recurring – trips that repeat every week\n/places – your home and saved places\n/prefs – change your settings"
 }
 
 func askHomeText(home *core.Place) string {
@@ -217,7 +218,7 @@ func askMoveText(label string) string {
 
 // moveWarning says what editing a place's location does to trips.
 func moveWarning(label string) string {
-	return "⚠️ Any trip from or to <b>" + esc(label) + "</b> that you haven't left for yet will use the new location too. " +
+	return "⚠️ Any trip from or to <b>" + esc(label) + "</b> that you haven't left for yet will use the new location too, and so will recurring trips. " +
 		"I'll plan it again, so its route and leave time may change."
 }
 
@@ -238,8 +239,14 @@ func movedPlaceText(label string, trips []Trip, now time.Time) string {
 // placeNotMovedText refuses a new location that trip t cannot follow.
 func placeNotMovedText(label string, t Trip, now time.Time) string {
 	return fmt.Sprintf("I didn't change <b>%s</b>: with that location, your trip to <b>%s</b> by %s %s would no longer work. "+
-		"Cancel it with /trips first, or pick another location.",
-		esc(label), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
+		"%s first, or pick another location.",
+		esc(label), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now),
+		lo.Ternary(t.SeriesID == 0, "Cancel it with /trips", "Delete its recurring trip with /recurring"))
+}
+
+func recurringBlocksMoveText(label string, r RecurringTrip) string {
+	return fmt.Sprintf("I didn't change <b>%s</b>: your recurring trip to <b>%s</b> (%s) would start and end at the same place. "+
+		"Delete it with /recurring first, or pick another location.", esc(label), placeName(r.To), weeklyText(r.Weekly))
 }
 
 func cannotReplanText(label string) string {
@@ -266,15 +273,32 @@ func tooManyPlacesText() string {
 	return fmt.Sprintf("You already have %d saved places, the most I can keep. Delete one first.", MaxSavedPlaces)
 }
 
-// placeInUseText refuses to delete a saved place, naming the trips that use it.
-func placeInUseText(label string, trips []Trip, now time.Time) string {
-	t, them := trips[0], "it"
-	used := fmt.Sprintf("your trip to <b>%s</b> by %s %s", placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
-	if n := len(trips) - 1; n > 0 {
-		used += fmt.Sprintf(" and %d other %s", n, lo.Ternary(n == 1, "trip", "trips"))
-		them = "them"
+// placeInUseText refuses to delete a saved place, naming what uses it: a
+// recurring trip first, whose own trips go with it.
+func placeInUseText(label string, use PlaceUse, now time.Time) string {
+	listed := lo.SliceToMap(use.Series, func(r RecurringTrip) (int64, bool) { return r.ID, true })
+	trips := lo.Reject(use.Trips, func(t Trip, _ int) bool { return listed[t.SeriesID] })
+	out, n := "", len(use.Series)+len(trips)-1
+	if len(use.Series) > 0 {
+		out = "your recurring trip to <b>" + placeName(use.Series[0].To) + "</b> (" + weeklyText(use.Series[0].Weekly) + ")"
+	} else {
+		t := trips[0]
+		out = fmt.Sprintf("your trip to <b>%s</b> by %s %s", placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
 	}
-	return fmt.Sprintf("<b>%s</b> is used by %s. Cancel %s with /trips first, or wait until the arrival time.", esc(label), used, them)
+	if n > 0 {
+		out += fmt.Sprintf(" and %d other %s", n, lo.Ternary(n == 1, "trip", "trips"))
+	}
+	them := lo.Ternary(n > 0, "them", "it")
+	var fix string
+	switch {
+	case len(trips) == 0:
+		fix = "Delete " + them + " with /recurring first."
+	case len(use.Series) == 0:
+		fix = "Cancel " + them + " with /trips first, or wait until the arrival time."
+	default:
+		fix = "Delete them with /recurring and /trips first."
+	}
+	return fmt.Sprintf("<b>%s</b> is used by %s. %s", esc(label), out, fix)
 }
 
 func homeSetText(p core.Place, planning bool) string {
@@ -563,17 +587,12 @@ func tripSummary(t Trip, now time.Time) string {
 
 // tooManyTripsText refuses another trip (UC02 1a).
 func tooManyTripsText() string {
-	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, then use /plan again.", MaxScheduledTrips)
+	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, or delete a recurring trip with /recurring, then use /plan again.", MaxScheduledTrips)
 }
 
 // tripsText lists the user's trips, numbered as their buttons are (UC09 2).
 func tripsText(trips []Trip, home *core.Place, now time.Time) string {
-	name := func(p core.Place) string {
-		if home != nil && p.LatLng == home.LatLng {
-			return "Home"
-		}
-		return placeName(p)
-	}
+	name := func(p core.Place) string { return homeOrName(p, home) }
 	var b strings.Builder
 	b.WriteString("Your trips. Tap a number to see or cancel one.")
 	for i, t := range trips {

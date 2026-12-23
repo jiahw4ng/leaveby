@@ -77,6 +77,9 @@ func (s *Store) SaveUser(ctx context.Context, u bot.User) error {
 			if err := s.moveAlerts(ctx, tx, q, row.ID, u.LeadMin); err != nil {
 				return err
 			}
+			if err := s.movePlanJobs(ctx, tx, q, u.TelegramID, u.Lead()); err != nil {
+				return err
+			}
 		}
 		if samePlace(old.Home, u.Home) {
 			return nil

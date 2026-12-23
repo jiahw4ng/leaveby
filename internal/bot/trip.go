@@ -119,8 +119,10 @@ func (s *session) listTrips(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	all := len(trips)
+	trips = lo.Filter(trips, func(t Trip, _ int) bool { return t.SeriesID == 0 }) // the others are in /recurring
 	if len(trips) == 0 {
-		return s.sayWithoutButtons(ctx, Message{Text: textNoTrip})
+		return s.sayWithoutButtons(ctx, Message{Text: lo.Ternary(all == 0, textNoTrip, textOnlyRecurring)})
 	}
 	_, err = s.say(ctx, Message{
 		Text:    tripsText(trips, s.user.Home, s.now()),

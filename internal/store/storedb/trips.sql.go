@@ -67,6 +67,7 @@ func (q *Queries) ExpireTrip(ctx context.Context, arg ExpireTripParams) (int64, 
 const getTrip = `-- name: GetTrip :one
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -94,6 +95,7 @@ type GetTripRow struct {
 	BoardDeadline   *time.Time
 	RailStations    []string
 	AlertAt         time.Time
+	RecurringTripID int64
 	FromLabel       *string
 	FromLat         float64
 	FromLng         float64
@@ -121,6 +123,7 @@ func (q *Queries) GetTrip(ctx context.Context, arg GetTripParams) (GetTripRow, e
 		&i.BoardDeadline,
 		&i.RailStations,
 		&i.AlertAt,
+		&i.RecurringTripID,
 		&i.FromLabel,
 		&i.FromLat,
 		&i.FromLng,
@@ -240,8 +243,8 @@ func (q *Queries) GetTripForRecheck(ctx context.Context, id int64) (GetTripForRe
 const insertTrip = `-- name: InsertTrip :one
 INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,
                    latest_departure, safe_departure, first_board_at, board_deadline,
-                   rail_stations, alert_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                   rail_stations, alert_at, recurring_trip_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING id
 `
 
@@ -257,6 +260,7 @@ type InsertTripParams struct {
 	BoardDeadline   *time.Time
 	RailStations    []string
 	AlertAt         time.Time
+	RecurringTripID *int64
 }
 
 func (q *Queries) InsertTrip(ctx context.Context, arg InsertTripParams) (int64, error) {
@@ -272,6 +276,7 @@ func (q *Queries) InsertTrip(ctx context.Context, arg InsertTripParams) (int64, 
 		arg.BoardDeadline,
 		arg.RailStations,
 		arg.AlertAt,
+		arg.RecurringTripID,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -307,6 +312,7 @@ func (q *Queries) InsertTripCheck(ctx context.Context, arg InsertTripCheckParams
 const listTripsUsingPlace = `-- name: ListTripsUsingPlace :many
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -337,6 +343,7 @@ type ListTripsUsingPlaceRow struct {
 	BoardDeadline   *time.Time
 	RailStations    []string
 	AlertAt         time.Time
+	RecurringTripID int64
 	FromLabel       *string
 	FromLat         float64
 	FromLng         float64
@@ -370,6 +377,7 @@ func (q *Queries) ListTripsUsingPlace(ctx context.Context, arg ListTripsUsingPla
 			&i.BoardDeadline,
 			&i.RailStations,
 			&i.AlertAt,
+			&i.RecurringTripID,
 			&i.FromLabel,
 			&i.FromLat,
 			&i.FromLng,
@@ -395,6 +403,7 @@ const listUpcomingTrips = `-- name: ListUpcomingTrips :many
 
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -423,6 +432,7 @@ type ListUpcomingTripsRow struct {
 	BoardDeadline   *time.Time
 	RailStations    []string
 	AlertAt         time.Time
+	RecurringTripID int64
 	FromLabel       *string
 	FromLat         float64
 	FromLng         float64
@@ -459,6 +469,7 @@ func (q *Queries) ListUpcomingTrips(ctx context.Context, arg ListUpcomingTripsPa
 			&i.BoardDeadline,
 			&i.RailStations,
 			&i.AlertAt,
+			&i.RecurringTripID,
 			&i.FromLabel,
 			&i.FromLat,
 			&i.FromLng,

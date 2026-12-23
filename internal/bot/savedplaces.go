@@ -187,7 +187,7 @@ func (s *session) deletePlace(ctx context.Context, id int64, label string) error
 	if err != nil {
 		return err
 	}
-	if len(inUse) > 0 {
+	if inUse.Any() {
 		return s.showPlace(ctx, id, placeInUseText(label, inUse, s.now()))
 	}
 	return s.showPlaces(ctx, "Deleted <b>"+esc(label)+"</b>.")
@@ -206,11 +206,18 @@ func (s *session) movePlace(ctx context.Context, p core.Place) error {
 		return s.placeGone(ctx)
 	}
 	p.SavedID = old.ID
-	trips, err := s.b.Store.TripsUsingPlace(ctx, s.user.TelegramID, old.ID, s.now())
+	use, err := s.b.Store.PlaceUse(ctx, s.user.TelegramID, old.ID, s.now())
 	if err != nil {
 		return err
 	}
-	trips = lo.Filter(trips, func(t Trip, _ int) bool { return s.toCome(t) })
+	// Recurring trips follow by themselves, unless they would go nowhere.
+	if r, ok := lo.Find(use.Series, func(r RecurringTrip) bool {
+		from, to := movedEnds(r.From, r.To, old.Place, p)
+		return core.SamePlace(from, to)
+	}); ok {
+		return s.showPlace(ctx, old.ID, recurringBlocksMoveText(old.Label, r))
+	}
+	trips := lo.Filter(use.Trips, func(t Trip, _ int) bool { return s.toCome(t) })
 	if len(trips) > 0 {
 		if err := s.sayWithoutButtons(ctx, Message{Text: textReplanning}); err != nil {
 			return err
@@ -257,17 +264,13 @@ func (s *session) replanTrips(ctx context.Context, trips []Trip, old core.SavedP
 		err  error
 	}
 	results := lop.Map(trips, func(t Trip, _ int) result {
-		if t.From.LatLng == old.Place.LatLng {
-			t.From = p
-		} else {
-			t.To = p
-		}
+		t.From, t.To = movedEnds(t.From, t.To, old.Place, p)
 		if core.SamePlace(t.From, t.To) {
 			return result{}
 		}
-		plan, ok, err := s.b.Planner.Replan(ctx, t.From.LatLng, t.To.LatLng, t.ArriveBy, t.Plan.RouteKey, s.user.Prefs)
+		plan, kind, err := s.b.Planner.PlanTrip(ctx, t.From.LatLng, t.To.LatLng, t.ArriveBy, t.Plan.RouteKey, s.user.Prefs)
 		t.Plan, t.AlertAt = plan, plan.LatestDeparture.Add(-s.user.Lead())
-		return result{trip: t, ok: ok, err: err}
+		return result{trip: t, ok: kind != core.PlanNoRoute, err: err}
 	})
 	for i, r := range results {
 		switch {
@@ -280,6 +283,15 @@ func (s *session) replanTrips(ctx context.Context, trips []Trip, old core.SavedP
 		replanned = append(replanned, r.trip)
 	}
 	return replanned, ""
+}
+
+// movedEnds is a trip's start and destination with the place old, which is one
+// of them, moved to p.
+func movedEnds(from, to, old, p core.Place) (core.Place, core.Place) {
+	if from.LatLng == old.LatLng {
+		return p, to
+	}
+	return from, p
 }
 
 // labelInput saves the pending place under the label typed, or gives it to

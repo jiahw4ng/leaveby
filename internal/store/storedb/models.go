@@ -35,6 +35,17 @@ type Place struct {
 	SavedLabel *string
 }
 
+type RecurringTrip struct {
+	ID            int64
+	UserID        int64
+	OriginPlaceID int64
+	DestPlaceID   int64
+	ArriveMinute  int16
+	Days          int16
+	NextArriveBy  time.Time
+	CreatedAt     time.Time
+}
+
 type Trip struct {
 	ID              int64
 	UserID          int64
@@ -55,6 +66,7 @@ type Trip struct {
 	Status          string
 	CreatedAt       time.Time
 	PlanVersion     int32
+	RecurringTripID *int64
 }
 
 type TripCheck struct {

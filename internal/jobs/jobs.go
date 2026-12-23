@@ -1,6 +1,7 @@
-// Package jobs is LeaveBy's background work, on river: the RecheckTrip job
-// that rechecks a scheduled trip against live data and sends its messages
-// (UC03; design: Rechecks and alerts).
+// Package jobs is LeaveBy's background work, on river: the PlanRecurring job
+// that plans the trips of a recurring trip (UC11; recurring.go), and the
+// RecheckTrip job that rechecks a scheduled trip against live data and sends
+// its messages (UC03; design: Rechecks and alerts).
 //
 // Each scheduled trip has one RecheckTrip job, inserted with the trip in the
 // same transaction (store.ScheduleTrip), so a trip saved is never left
@@ -358,11 +359,13 @@ func (w *Worker) log() *slog.Logger {
 	return slog.Default()
 }
 
-// NewClient returns a river client that works RecheckTrip jobs with w.
+// NewClient returns a river client that works RecheckTrip jobs with w and
+// PlanRecurring jobs with pw.
 // Start it to begin working, and Stop it before the pool closes.
-func NewClient(pool *pgxpool.Pool, w *Worker, log *slog.Logger) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, w *Worker, pw *PlanWorker, log *slog.Logger) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, w)
+	river.AddWorker(workers, pw)
 	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 10}},
 		Workers: workers,

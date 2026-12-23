@@ -76,27 +76,36 @@ func (s *Store) RenamePlace(ctx context.Context, telegramID, placeID int64, labe
 	return n > 0, nil
 }
 
-// TripsUsingPlace returns the user's trips from or to a place (see bot.Store).
-func (s *Store) TripsUsingPlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
+// PlaceUse returns the trips from or to a place (see bot.Store).
+func (s *Store) PlaceUse(ctx context.Context, telegramID, placeID int64, now time.Time) (bot.PlaceUse, error) {
 	if placeID == 0 {
 		u, err := s.q.GetUser(ctx, telegramID)
 		if err != nil {
-			return nil, fmt.Errorf("store: load user %d: %w", telegramID, err)
+			return bot.PlaceUse{}, fmt.Errorf("store: load user %d: %w", telegramID, err)
 		}
 		if u.HomePlaceID == nil {
-			return nil, nil
+			return bot.PlaceUse{}, nil
 		}
 		placeID = *u.HomePlaceID
 	}
-	return tripsUsingPlace(ctx, s.q, telegramID, placeID, now)
+	return placeUse(ctx, s.q, telegramID, placeID, now)
 }
 
-func tripsUsingPlace(ctx context.Context, q *storedb.Queries, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
+func placeUse(ctx context.Context, q *storedb.Queries, telegramID, placeID int64, now time.Time) (bot.PlaceUse, error) {
 	rows, err := q.ListTripsUsingPlace(ctx, storedb.ListTripsUsingPlaceParams{TelegramUserID: telegramID, PlaceID: placeID, Now: now})
 	if err != nil {
-		return nil, fmt.Errorf("store: load trips using place %d: %w", placeID, err)
+		return bot.PlaceUse{}, fmt.Errorf("store: load trips using place %d: %w", placeID, err)
 	}
-	return lo.Map(rows, func(r storedb.ListTripsUsingPlaceRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) }), nil
+	series, err := q.ListRecurringTrips(ctx, telegramID)
+	if err != nil {
+		return bot.PlaceUse{}, fmt.Errorf("store: load recurring trips using place %d: %w", placeID, err)
+	}
+	return bot.PlaceUse{
+		Trips: lo.Map(rows, func(r storedb.ListTripsUsingPlaceRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) }),
+		Series: lo.FilterMap(series, func(r storedb.ListRecurringTripsRow, _ int) (bot.RecurringTrip, bool) {
+			return recurringTrip(r), r.OriginPlaceID == placeID || r.DestPlaceID == placeID
+		}),
+	}, nil
 }
 
 // MovePlace changes where home or a saved place is (see bot.Store).
@@ -191,17 +200,17 @@ func lockedUser(ctx context.Context, q *storedb.Queries, telegramID int64) (stor
 // DeletePlace deletes the user's saved place, or returns the trips that keep
 // it (see bot.Store). ScheduleTrip locks the user too, so no trip can start
 // using the place between the check and the deletion.
-func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
-	var inUse []bot.Trip
+func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) (bot.PlaceUse, error) {
+	var inUse bot.PlaceUse
 	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
 		var err error
-		if inUse, err = tripsUsingPlace(ctx, q, telegramID, placeID, now); err != nil || len(inUse) > 0 {
+		if inUse, err = placeUse(ctx, q, telegramID, placeID, now); err != nil || inUse.Any() {
 			return err
 		}
 		return q.UnsavePlace(ctx, storedb.UnsavePlaceParams{ID: placeID, UserID: userID})
 	})
 	if err != nil {
-		return nil, fmt.Errorf("store: delete place %d: %w", placeID, err)
+		return bot.PlaceUse{}, fmt.Errorf("store: delete place %d: %w", placeID, err)
 	}
 	return inUse, nil
 }

@@ -184,6 +184,8 @@ func (s *session) usePlace(ctx context.Context, p core.Place, label string) erro
 		return s.replan(ctx)
 	case place.For == placeStart:
 		return s.choosePlace(ctx, placeDest, false, "")
+	case s.conv.Flow == flowRecurring:
+		return s.showNextStep(ctx, stepHour) // no day: it repeats
 	default:
 		return s.askDay(ctx)
 	}

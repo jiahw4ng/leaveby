@@ -41,6 +41,7 @@ func (s *Store) Trip(ctx context.Context, telegramID, tripID int64) (bot.Trip, b
 func trip(r storedb.GetTripRow) bot.Trip {
 	return bot.Trip{
 		ID:       r.ID,
+		SeriesID: r.RecurringTripID,
 		From:     place(r.FromLabel, r.FromLat, r.FromLng, r.FromAddress, r.FromPostalCode),
 		To:       place(r.ToLabel, r.ToLat, r.ToLng, r.ToAddress, r.ToPostalCode),
 		ArriveBy: sgt(r.ArriveBy),
@@ -65,12 +66,15 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 	}
 	var id int64
 	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
-		u, err := q.GetUser(ctx, telegramID)
+		u, err := lockedUser(ctx, q, telegramID)
 		if err != nil {
-			return fmt.Errorf("user %d: %w", telegramID, err)
-		}
-		if err := q.LockUser(ctx, u.ID); err != nil {
 			return err
+		}
+		if t.SeriesID != 0 {
+			id, err = q.GetTripOfArrival(ctx, storedb.GetTripOfArrivalParams{RecurringTripID: &t.SeriesID, ArriveBy: t.ArriveBy})
+			if !isNoRows(err) {
+				return err // planned already, or a failure
+			}
 		}
 		n, err := q.CountTripsToCome(ctx, u.ID)
 		if err != nil {
@@ -79,28 +83,7 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 		if n >= bot.MaxScheduledTrips {
 			return bot.ErrTooManyTrips
 		}
-		placeID := func(p core.Place) (int64, error) {
-			if p.SavedID != 0 {
-				// Deleted since it was chosen, its row is still the place.
-				ok, err := q.UserHasPlace(ctx, storedb.UserHasPlaceParams{ID: p.SavedID, UserID: u.ID})
-				if err != nil {
-					return 0, err
-				}
-				if ok {
-					return p.SavedID, nil
-				}
-			}
-			if u.HomePlaceID != nil && u.HomeLat != nil && u.HomeLng != nil &&
-				place(u.HomeLabel, *u.HomeLat, *u.HomeLng, u.HomeAddress, u.HomePostalCode) == p {
-				return *u.HomePlaceID, nil
-			}
-			return insertPlace(ctx, q, u.ID, p)
-		}
-		from, err := placeID(t.From)
-		if err != nil {
-			return err
-		}
-		to, err := placeID(t.To)
+		from, to, err := tripPlaces(ctx, q, u, t)
 		if err != nil {
 			return err
 		}
@@ -120,6 +103,7 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 			BoardDeadline:   timePtr(t.Plan.BoardDeadline),
 			RailStations:    stations,
 			AlertAt:         t.AlertAt,
+			RecurringTripID: lo.EmptyableToPtr(t.SeriesID),
 		})
 		if err != nil {
 			return err
@@ -132,6 +116,39 @@ func (s *Store) ScheduleTrip(ctx context.Context, telegramID int64, t bot.Trip) 
 		return 0, fmt.Errorf("store: schedule trip: %w", err)
 	}
 	return id, nil
+}
+
+// tripPlaces returns the rows of t's places: its recurring trip's, if it has
+// one.
+func tripPlaces(ctx context.Context, q *storedb.Queries, u storedb.GetUserRow, t bot.Trip) (from, to int64, err error) {
+	if t.SeriesID != 0 {
+		return seriesTripPlaces(ctx, q, t)
+	}
+	if from, err = placeRow(ctx, q, u, t.From); err != nil {
+		return 0, 0, err
+	}
+	to, err = placeRow(ctx, q, u, t.To)
+	return from, to, err
+}
+
+// placeRow is the row for p: a saved place's own, the home's if p is equal to
+// it, or else a new one.
+func placeRow(ctx context.Context, q *storedb.Queries, u storedb.GetUserRow, p core.Place) (int64, error) {
+	if p.SavedID != 0 {
+		// Deleted since it was chosen, its row is still the place.
+		ok, err := q.UserHasPlace(ctx, storedb.UserHasPlaceParams{ID: p.SavedID, UserID: u.ID})
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			return p.SavedID, nil
+		}
+	}
+	if u.HomePlaceID != nil && u.HomeLat != nil && u.HomeLng != nil &&
+		place(u.HomeLabel, *u.HomeLat, *u.HomeLng, u.HomeAddress, u.HomePostalCode) == p {
+		return *u.HomePlaceID, nil
+	}
+	return insertPlace(ctx, q, u.ID, p)
 }
 
 // CancelTrip cancels the user's trip tripID; ok is false if it is not
@@ -165,17 +182,25 @@ func (s *Store) moveAlerts(ctx context.Context, tx pgx.Tx, q *storedb.Queries, u
 // again if nothing is due (jobs.Worker). A job already running is left alone:
 // it reads the lead time on its next run.
 func (s *Store) wakeJob(ctx context.Context, tx pgx.Tx, t storedb.MoveAlertsRow) error {
-	// The job is unique per trip, so inserting it finds the one there is.
 	first := jobs.FirstRun(core.TripPlan{LatestDeparture: t.LatestDeparture}, t.AlertAt)
-	res, err := s.river.InsertTx(ctx, tx, jobs.RecheckTripArgs{TripID: t.ID}, &river.InsertOpts{ScheduledAt: first})
+	if err := s.wake(ctx, tx, jobs.RecheckTripArgs{TripID: t.ID}, first); err != nil {
+		return fmt.Errorf("trip %d: %w", t.ID, err)
+	}
+	return nil
+}
+
+// wake runs a waiting job at once, or adds it, for at, if there is none. The
+// job is unique by its args, so inserting it finds the one there is.
+func (s *Store) wake(ctx context.Context, tx pgx.Tx, args river.JobArgs, at time.Time) error {
+	res, err := s.river.InsertTx(ctx, tx, args, &river.InsertOpts{ScheduledAt: at})
 	if err != nil {
-		return fmt.Errorf("find job of trip %d: %w", t.ID, err)
+		return fmt.Errorf("find job: %w", err)
 	}
 	if !res.UniqueSkippedAsDuplicate {
-		return nil // it had none, and now has one at the right time
+		return nil // there was none, and now there is one at the right time
 	}
 	if _, err := s.river.JobRetryTx(ctx, tx, res.Job.ID); err != nil {
-		return fmt.Errorf("run job of trip %d: %w", t.ID, err)
+		return fmt.Errorf("run job: %w", err)
 	}
 	return nil
 }

@@ -98,6 +98,7 @@ func (u User) Lead() time.Duration { return time.Duration(u.LeadMin) * time.Minu
 // itinerary: see core.TripPlan.
 type Trip struct {
 	ID       int64
+	SeriesID int64 // the RecurringTrip it is a day of, or 0
 	From, To core.Place
 	ArriveBy time.Time
 	Plan     core.TripPlan
@@ -115,6 +116,32 @@ var ErrTooManyTrips = errors.New("too many scheduled trips")
 // ErrSamePlace is Store.ScheduleTrip refusing a trip that starts and ends at
 // the same place (core.SamePlace).
 var ErrSamePlace = errors.New("the trip starts and ends at the same place")
+
+// RecurringTrip is a trip that repeats every week (UC11). Its places are as
+// they are now: it follows them when they move.
+type RecurringTrip struct {
+	ID       int64
+	From, To core.Place
+	Weekly   core.Weekly
+	// Next is the arrival whose trip is to be planned next.
+	Next time.Time
+}
+
+// MaxRecurringTrips is the most recurring trips a user may have.
+const MaxRecurringTrips = 5
+
+// ErrTooManyRecurring is Store.SaveRecurringTrip refusing a recurring trip
+// because the user has MaxRecurringTrips already.
+var ErrTooManyRecurring = errors.New("too many recurring trips")
+
+// PlaceUse is what starts or ends at a place.
+type PlaceUse struct {
+	Trips  []Trip // scheduled or under way, the soonest first
+	Series []RecurringTrip
+}
+
+// Any reports whether anything does.
+func (u PlaceUse) Any() bool { return len(u.Trips)+len(u.Series) > 0 }
 
 // MaxSavedPlaces is the most places a user may save, not counting home.
 const MaxSavedPlaces = 10
@@ -165,19 +192,29 @@ type Store interface {
 	// RenamePlace changes the label of the user's saved place placeID, or
 	// returns ErrLabelTaken. ok is false if the place is gone.
 	RenamePlace(ctx context.Context, telegramID, placeID int64, label string) (ok bool, err error)
-	// TripsUsingPlace returns the user's trips that are scheduled or under way
-	// at now and start or end at the saved place placeID, or at home if it is
-	// 0, the soonest first.
-	TripsUsingPlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error)
+	// PlaceUse returns the user's trips that are scheduled or under way at now,
+	// and recurring trips, that start or end at the saved place placeID, or at
+	// home if it is 0.
+	PlaceUse(ctx context.Context, telegramID, placeID int64, now time.Time) (PlaceUse, error)
 	// MovePlace makes the user's saved place placeID, or home if it is 0, the
 	// place p, keeping its ID and label. replanned are the trips that follow
 	// it, with their new plans: their alerts are due again. Any other trip
-	// from or to the place, such as one under way, keeps it as it was. ok is
+	// from or to the place, such as one under way, keeps it as it was, but
+	// recurring trips always follow. ok is
 	// false, and nothing changes, if the place is gone.
 	MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place, replanned []Trip) (ok bool, err error)
-	// DeletePlace deletes the user's saved place placeID, unless trips that
-	// are scheduled or under way at now start or end there: it returns those,
-	// the soonest first, and keeps the place. A place already gone, or not
+	// DeletePlace deletes the user's saved place placeID, unless
+	// something uses it (PlaceUse): it returns that, and keeps the place. A place already gone, or not
 	// theirs, is left as it is.
-	DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) (inUse []Trip, err error)
+	DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) (inUse PlaceUse, err error)
+
+	// RecurringTrips returns the user's recurring trips, oldest first (UC11).
+	RecurringTrips(ctx context.Context, telegramID int64) ([]RecurringTrip, error)
+	// SaveRecurringTrip saves r, whose first trip is planned for r.Next, and
+	// returns its ID. It returns ErrTooManyRecurring if the user has
+	// MaxRecurringTrips, and ErrSamePlace if it goes nowhere.
+	SaveRecurringTrip(ctx context.Context, telegramID int64, r RecurringTrip) (id int64, err error)
+	// DeleteRecurringTrip deletes the user's recurring trip id and cancels its
+	// trip still to leave, if one is planned. ok is false if it is gone.
+	DeleteRecurringTrip(ctx context.Context, telegramID, id int64) (ok bool, err error)
 }

@@ -222,7 +222,7 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		if s.conv.Flow == flowPlaces {
 			return s.showPlace(ctx, 0, homeSetText(p, true))
 		}
-		planning := s.conv.Flow == flowPlan
+		planning := s.conv.Flow == flowPlan || s.conv.Flow == flowRecurring
 		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p, planning)}); err != nil {
 			return err
 		}

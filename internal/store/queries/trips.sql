@@ -7,6 +7,7 @@
 -- name: ListUpcomingTrips :many
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -24,6 +25,7 @@ ORDER BY t.latest_departure, t.id;
 -- name: GetTrip :one
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -40,6 +42,7 @@ WHERE u.telegram_user_id = sqlc.arg(telegram_user_id) AND t.id = sqlc.arg(trip_i
 -- name: ListTripsUsingPlace :many
 SELECT t.id, t.arrive_by, t.route_key, t.latest_departure, t.safe_departure,
        t.first_board_at, t.board_deadline, t.rail_stations, t.alert_at,
+       COALESCE(t.recurring_trip_id, 0)::bigint AS recurring_trip_id,
        o.label AS from_label, o.lat AS from_lat, o.lng AS from_lng,
        o.address AS from_address, o.postal_code AS from_postal_code,
        d.label AS to_label, d.lat AS to_lat, d.lng AS to_lng,
@@ -73,8 +76,8 @@ WHERE trips.id = sqlc.arg(trip_id) AND status = 'scheduled'
 -- name: InsertTrip :one
 INSERT INTO trips (user_id, origin_place_id, dest_place_id, arrive_by, route_key,
                    latest_departure, safe_departure, first_board_at, board_deadline,
-                   rail_stations, alert_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                   rail_stations, alert_at, recurring_trip_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING id;
 
 -- GetTripForRecheck loads a trip by ID for the RecheckTrip job, whatever its

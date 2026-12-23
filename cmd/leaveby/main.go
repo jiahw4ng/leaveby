@@ -224,14 +224,14 @@ func run() error {
 		return err
 	}
 
-	// set up the river worker that sends trip alerts
+	// set up the river worker that sends trip alerts and plans recurring trips
 	worker, err := jobs.NewClient(st.Pool(), &jobs.Worker{
 		Store:     st,
 		Sender:    tg,
 		Rechecker: core.Rechecker{Planner: planner, Buses: live, Trains: live},
 		Clock:     clock.Real{},
 		Log:       log,
-	}, log)
+	}, &jobs.PlanWorker{Store: st, Sender: tg, Planner: planner, Clock: clock.Real{}, Log: log}, log)
 	if err != nil {
 		return err
 	}

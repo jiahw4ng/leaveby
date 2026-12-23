@@ -385,6 +385,19 @@ ALTER TABLE users
     ADD CONSTRAINT users_home_place_fk
     FOREIGN KEY (home_place_id) REFERENCES places(id);
 
+CREATE TABLE recurring_trips (
+    id               bigserial PRIMARY KEY,
+    user_id          bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    origin_place_id  bigint NOT NULL REFERENCES places(id),
+    dest_place_id    bigint NOT NULL REFERENCES places(id),
+    arrive_minute    smallint NOT NULL CHECK (arrive_minute BETWEEN 0 AND 1439), -- minutes after midnight, SGT
+    days             smallint NOT NULL CHECK (days BETWEEN 1 AND 127), -- a bit per day, 64 for Monday to 1 for Sunday
+    next_arrive_by   timestamptz NOT NULL, -- the arrival to be planned next
+    created_at       timestamptz NOT NULL DEFAULT now(),
+    CHECK (origin_place_id <> dest_place_id)
+);
+CREATE INDEX recurring_trips_user ON recurring_trips (user_id);
+
 CREATE TABLE trips (
     id                 bigserial PRIMARY KEY,
     user_id            bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -401,6 +414,7 @@ CREATE TABLE trips (
     alert_message_id   bigint,              -- Telegram message to edit
     alert_sent_at      timestamptz,
     leave_now_sent_at  timestamptz,
+    recurring_trip_id  bigint REFERENCES recurring_trips(id) ON DELETE SET NULL,
     plan_version       integer NOT NULL DEFAULT 0, -- goes up when a moved place replans the trip
     fallback_sent_at   timestamptz,
     status             text NOT NULL DEFAULT 'scheduled'
@@ -410,6 +424,10 @@ CREATE TABLE trips (
 
 CREATE INDEX trips_user_scheduled
     ON trips (user_id) WHERE status = 'scheduled';
+
+-- One trip per arrival of a recurring trip, however often its job is retried
+CREATE UNIQUE INDEX trips_recurring_arrival
+    ON trips (recurring_trip_id, arrive_by) WHERE recurring_trip_id IS NOT NULL;
 
 CREATE TABLE trip_checks (
     id                bigserial PRIMARY KEY,
@@ -471,6 +489,17 @@ Each scheduled trip has exactly one pending river job, `RecheckTrip{TripID}`. Ea
 
 Each run reads `users.lead_minutes` to compute the alert time, so a change in `/prefs` applies to every scheduled trip. Saving a new lead time also makes the job of each trip whose alert is unsent run at once, since it may be waiting for a time that is now too late. A run before rechecks are due to start only waits again, until the first-run time above. The job is enqueued as unique per trip, so a retry or a double save cannot create two.
 
+### Planning recurring trips
+
+A recurring trip (UC11) stores no route, since Google's terms forbid it. Each arrival has a river job, `PlanRecurring{SeriesID, ArriveBy}`, due 2 hours plus the user's lead time before it (`core.PlanAhead`). It takes the route that leaves latest (`Planner.PlanTrip`), schedules an ordinary trip with its own `RecheckTrip` job, then moves `next_arrive_by` on and adds the job for the next arrival, in one transaction (`store.AdvanceSeries`).
+
+- **A job per arrival,** not one that snoozes for ever: river counts a job's failures over its whole life, waits longer after each and gives up in the end.
+- **Retries:** `ScheduleTrip` returns the trip already saved for an arrival, even a cancelled one, so a retry never makes a second. A job whose arrival is no longer `next_arrive_by` ends.
+- **Failures:** while Google is down the job retries 3 times, a few minutes in all. After that, or if nothing arrives on time or the user has 10 trips, it tells the user and goes on to the next arrival.
+- **Moved places:** a trip planned from a place that moved meanwhile is refused, and planned again at once.
+- **Changed lead time:** runs the waiting jobs at once, as for `RecheckTrip`; each waits again if it is early.
+- **Downtime:** arrivals that passed while the bot was down are skipped.
+
 ### What each outcome does
 
 | Recheck outcome | Telegram action |
@@ -522,6 +551,7 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 | `/start` | Register the user, then run UC08 to set their home |
 | `/plan` | UC01 Find Latest Departure, optionally followed by UC02 Set Up Trip Alert. Runs UC08 first if the user has no home |
 | `/trips` | UC09 View Scheduled Trips: a list, then one trip with Cancel trip and Missed it buttons |
+| `/recurring` | UC11 Manage Recurring Trips |
 | `/places` | UC10 Manage Places, and from there UC08 Change Home. `/home` is its older name: it still works but is not in the menu |
 | `/prefs` | UC05 Set Route Preferences |
 | `/cancel` | Leave the current conversation flow |
@@ -563,6 +593,8 @@ Telegram limits a button's callback data to 64 bytes, so buttons carry only shor
 | Home or a saved place (UC10) | `sp:0`, `sp:<place id>` | `users`, `places` |
 | Add place (UC10) | `add` | none |
 | Edit label, Edit location, Delete (UC10) | `label`, `move`, `del` | the place open, in `conversations.data` |
+| A recurring trip, Add, Delete (UC11) | `rt:<id>`, `add`, `del` | `recurring_trips` |
+| Day of the week, Select all, Clear all, Done (UC11) | `wd:<0 Monday to 6 Sunday>`, `wd:all`, `wd:none`, `wd:done` | the days picked, in `conversations.data` |
 | Set alert (UC02) | `alert` | the chosen option and its safe departure in `conversations.data` |
 | Yes / No | `yes`, `no` | the current conversation step: confirm a place, use the saved place there, save a location, set an alert, replace home, search with all modes, keep new preferences |
 | Preference | `pref:<field>:<value>`, e.g. `pref:bus:off`, `pref:buffer:15` | `users` |

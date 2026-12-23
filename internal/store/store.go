@@ -32,6 +32,7 @@ import (
 var (
 	_ bot.Store         = (*Store)(nil)
 	_ jobs.Store        = (*Store)(nil)
+	_ jobs.SeriesStore  = (*Store)(nil)
 	_ onemap.TokenStore = (*Store)(nil)
 )
 

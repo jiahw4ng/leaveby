@@ -29,12 +29,13 @@ type MemStore struct {
 	convs  map[int64]savedConv
 	trips  map[int64][]Trip            // trips not cancelled, by Telegram user ID
 	places map[int64][]core.SavedPlace // by Telegram user ID
+	series map[int64][]RecurringTrip   // by Telegram user ID
 	lastID int64
 }
 
 // NewMemStore returns an empty store.
 func NewMemStore() *MemStore {
-	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64][]Trip{}, places: map[int64][]core.SavedPlace{}}
+	return &MemStore{users: map[int64]User{}, convs: map[int64]savedConv{}, trips: map[int64][]Trip{}, places: map[int64][]core.SavedPlace{}, series: map[int64][]RecurringTrip{}}
 }
 
 type savedConv struct {
@@ -188,27 +189,76 @@ func (s *MemStore) RenamePlace(_ context.Context, telegramID, placeID int64, lab
 	return true, nil
 }
 
-func (s *MemStore) TripsUsingPlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
+func (s *MemStore) PlaceUse(_ context.Context, telegramID, placeID int64, now time.Time) (PlaceUse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.usingPlace(telegramID, placeID, now), nil
+	return s.placeUse(telegramID, placeID, now), nil
 }
 
-func (s *MemStore) usingPlace(telegramID, placeID int64, now time.Time) []Trip {
+func (s *MemStore) placeUse(telegramID, placeID int64, now time.Time) PlaceUse {
+	at := s.isAt(telegramID, placeID)
+	return PlaceUse{
+		Trips:  lo.Filter(s.upcoming(telegramID, now), func(t Trip, _ int) bool { return at(t.From) || at(t.To) }),
+		Series: lo.Filter(s.series[telegramID], func(r RecurringTrip, _ int) bool { return at(r.From) || at(r.To) }),
+	}
+}
+
+// isAt reports whether a place is the saved place placeID, or home if it is 0.
+func (s *MemStore) isAt(telegramID, placeID int64) func(core.Place) bool {
 	home := s.users[telegramID].Home
-	at := func(p core.Place) bool {
+	return func(p core.Place) bool {
 		if placeID == 0 {
 			return home != nil && p == *home
 		}
 		return p.SavedID == placeID
 	}
-	return lo.Filter(s.upcoming(telegramID, now), func(t Trip, _ int) bool { return at(t.From) || at(t.To) })
+}
+
+func (s *MemStore) RecurringTrips(_ context.Context, telegramID int64) ([]RecurringTrip, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.series[telegramID]), nil
+}
+
+func (s *MemStore) SaveRecurringTrip(_ context.Context, telegramID int64, r RecurringTrip) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if core.SamePlace(r.From, r.To) {
+		return 0, ErrSamePlace
+	}
+	if len(s.series[telegramID]) >= MaxRecurringTrips {
+		return 0, ErrTooManyRecurring
+	}
+	s.lastID++
+	r.ID = s.lastID
+	s.series[telegramID] = append(s.series[telegramID], r)
+	return r.ID, nil
+}
+
+func (s *MemStore) DeleteRecurringTrip(_ context.Context, telegramID, id int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, now := s.series[telegramID], s.now()
+	left := lo.Reject(all, func(r RecurringTrip, _ int) bool { return r.ID == id })
+	s.series[telegramID] = left
+	s.trips[telegramID] = lo.Reject(s.trips[telegramID], func(t Trip, _ int) bool {
+		return t.SeriesID == id && t.Plan.LatestDeparture.After(now)
+	})
+	return len(left) < len(all), nil
 }
 
 func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p core.Place, replanned []Trip) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.SavedID = placeID
+	at := s.isAt(telegramID, placeID)
+	for i := range s.series[telegramID] {
+		for _, end := range []*core.Place{&s.series[telegramID][i].From, &s.series[telegramID][i].To} {
+			if at(*end) {
+				*end = p
+			}
+		}
+	}
 	if placeID == 0 {
 		u, ok := s.users[telegramID]
 		if !ok || u.Home == nil {
@@ -238,14 +288,14 @@ func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p cor
 	return true, nil
 }
 
-func (s *MemStore) DeletePlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
+func (s *MemStore) DeletePlace(_ context.Context, telegramID, placeID int64, now time.Time) (PlaceUse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if inUse := s.usingPlace(telegramID, placeID, now); len(inUse) > 0 {
+	if inUse := s.placeUse(telegramID, placeID, now); inUse.Any() {
 		return inUse, nil
 	}
 	s.places[telegramID] = lo.Reject(s.places[telegramID], func(p core.SavedPlace, _ int) bool { return p.ID == placeID })
-	return nil, nil
+	return PlaceUse{}, nil
 }
 
 func (s *MemStore) now() time.Time {

@@ -65,6 +65,16 @@ func behaviourOf(step string) stepBehaviour {
 		return routeBehaviour()
 	case stepAlertConfirm:
 		return alertConfirmBehaviour()
+	case stepRecurring:
+		return recurringBehaviour()
+	case stepRecurringOpen:
+		return recurringOpenBehaviour()
+	case stepRecurringDelete:
+		return recurringDeleteBehaviour()
+	case stepDays:
+		return daysBehaviour()
+	case stepRecurringConfirm:
+		return recurringConfirmBehaviour()
 	case stepPrefs:
 		return prefsBehaviour()
 	case stepPrefsPick:

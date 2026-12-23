@@ -32,9 +32,13 @@ func routeBehaviour() stepBehaviour {
 	return stepBehaviour{view: routeView, onButton: (*session).routeButton}
 }
 
-// startPlan is /plan (UC01). A user without a home sets one first (1a).
-func (s *session) startPlan(ctx context.Context) error {
-	s.conv = Conversation{Flow: flowPlan}
+// startPlan is /plan (UC01).
+func (s *session) startPlan(ctx context.Context) error { return s.startTrip(ctx, flowPlan) }
+
+// startTrip starts flow, which plans a trip, by asking for the start. A user
+// without a home sets one first (UC01 1a).
+func (s *session) startTrip(ctx context.Context, flow string) error {
+	s.conv = Conversation{Flow: flow}
 	if s.user.Home == nil {
 		if err := s.sayWithoutButtons(ctx, Message{Text: textNeedHome}); err != nil {
 			return err

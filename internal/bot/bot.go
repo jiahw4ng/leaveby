@@ -6,7 +6,7 @@
 // The files: bot.go dispatches updates, stepbehaviour.go looks up what each
 // step of a flow shows and does, place.go resolves places (UC07,
 // UC08), savedplaces.go runs /places (UC10), plan.go runs /plan (UC01, UC04), timepicker.go builds the arrival
-// time picker, trip.go sets a trip's alert (UC02) and lists, shows or cancels
+// time picker, recurring.go runs /recurring (UC11), recurringtext.go writes its messages, trip.go sets a trip's alert (UC02) and lists, shows or cancels
 // trips (UC09), prefs.go runs /prefs (UC05), alerts.go writes the scheduled
 // trip's messages (UC03), mapview.go gives the route map its route, and
 // format.go writes the rest.
@@ -38,6 +38,7 @@ var commands = []command{
 	{"start", "Welcome", (*session).start},
 	{"plan", "Find the latest time to leave", (*session).startPlan},
 	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
+	{"recurring", "Trips that repeat every week", (*session).startRecurring},
 	{"places", "Your home and saved places", (*session).startPlaces},
 	{"home", "", (*session).startPlaces}, // the older name of /places
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
@@ -143,6 +144,8 @@ type session struct {
 	// places is what stepPlaces, stepSavedPlace and stepPlaceChoose show, set
 	// just before they are shown.
 	places placesPage
+	// recurring is the same for the steps that show recurring trips.
+	recurring recurringPage
 }
 
 // tapped is the message whose button was tapped. A tap only edits: what the

@@ -94,7 +94,7 @@ func TestLeadTime_EndToEnd(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 	sender := &recordingSender{sent: make(chan bot.Message, 1)}
-	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, slog.New(slog.DiscardHandler))
+	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, &jobs.PlanWorker{Store: s}, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.NoError(t, worker.Start(ctx))
 	t.Cleanup(func() { _ = worker.Stop(context.Background()) })
@@ -259,7 +259,7 @@ func TestAlert_EndToEnd(t *testing.T) {
 	ctx := context.Background()
 	s, pool := open(t)
 	sender := &recordingSender{sent: make(chan bot.Message, 1)}
-	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, slog.New(slog.DiscardHandler))
+	worker, err := jobs.NewClient(s.Pool(), &jobs.Worker{Store: s, Sender: sender, Rechecker: unchanged{}, Clock: clock.Real{}, Log: quiet}, &jobs.PlanWorker{Store: s}, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.NoError(t, worker.Start(ctx))
 	t.Cleanup(func() { _ = worker.Stop(context.Background()) })

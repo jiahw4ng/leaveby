@@ -75,28 +75,29 @@ func (pl Planner) TripRun(ctx context.Context, from, to LatLng, arriveBy time.Ti
 	return lo.MinBy(runs, func(a, b Itinerary) bool { return off(a) < off(b) }), true, nil
 }
 
-// Replan plans a saved trip again, after its start or destination moved: by
-// the route routeKey if it still arrives on time, or else by the one that
-// leaves latest. Filters are relaxed as Plan does, since the user wants the
-// trip kept. A safe departure that could not be checked is left out.
+// PlanTrip plans a trip the user is not there to pick a route for: a recurring
+// trip's next one, or a saved one whose start or destination moved. It takes
+// the route routeKey if that arrives on time, or else the one that leaves
+// latest. Filters are relaxed as Plan does, and kind says which had to be. A
+// safe departure that could not be checked is left out.
 //
-// ok is false if nothing still to leave arrives on time. err is
+// kind is PlanNoRoute if nothing still to leave arrives on time. err is
 // ErrArrivalPassed, ErrBeyondHorizon or ErrRoutingUnavailable, as for Plan.
-func (pl Planner) Replan(ctx context.Context, from, to LatLng, arriveBy time.Time, routeKey string, p Prefs) (plan TripPlan, ok bool, err error) {
+func (pl Planner) PlanTrip(ctx context.Context, from, to LatLng, arriveBy time.Time, routeKey string, p Prefs) (plan TripPlan, kind PlanKind, err error) {
 	res, err := pl.Plan(ctx, from, to, arriveBy, p)
 	if err != nil || res.Kind == PlanNoRoute {
-		return TripPlan{}, false, err
+		return TripPlan{}, PlanNoRoute, err
 	}
 	it, ok := chosenOrLatest(res.Search.Routes, routeKey)
 	if !ok || !it.Start.After(pl.Clock.Now()) {
-		return TripPlan{}, false, nil
+		return TripPlan{}, PlanNoRoute, nil
 	}
 	key := RouteKey(it)
 	var safeAt time.Time
 	if safe, ok, err := pl.SafeDeparture(ctx, res.Search, key, from, to, res.Prefs); err == nil && ok {
 		safeAt = safe.Start
 	}
-	return NewTripPlan(it, key, arriveBy, safeAt), true, nil
+	return NewTripPlan(it, key, arriveBy, safeAt), res.Kind, nil
 }
 
 // boardDeadline is the planned boarding of the first bus plus the slack after

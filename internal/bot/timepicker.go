@@ -55,6 +55,9 @@ func (s *session) dayButton(ctx context.Context, key, value string) (bool, error
 }
 
 func (s *session) hourButton(ctx context.Context, key, value string) (bool, error) {
+	if key == cbBack && s.conv.Flow == flowRecurring {
+		return true, s.choosePlace(ctx, placeDest, false, "")
+	}
 	if key == cbBack {
 		return true, s.showPicker(ctx, s.conv.PromptID, stepDay, "")
 	}
@@ -73,6 +76,10 @@ func (s *session) minuteButton(ctx context.Context, key, value string) (bool, er
 	m, err := strconv.Atoi(value)
 	if key != cbMinute || err != nil || m < 0 || m > lastMinuteOf || m%minuteStep != 0 {
 		return false, nil
+	}
+	if s.conv.Flow == flowRecurring {
+		s.conv.Recurring.Minute = m
+		return true, s.showNextStep(ctx, stepDays)
 	}
 	p := s.conv.Plan
 	return true, s.arrivalPicked(ctx, at(p.Date, p.Hour, m))
@@ -109,12 +116,10 @@ func (s *session) showPicker(ctx context.Context, id int, step, note string) err
 // openStep is step, or the closest picker step before it with something left
 // to offer: the hour picked may have no minutes left, or the day no hours.
 func (s *session) openStep(step string) string {
-	now := s.now()
-	p := s.conv.Plan
-	if step == stepMinute && len(openMinutes(p.Date, p.Hour, now)) == 0 {
+	if step == stepMinute && len(s.openMinutes()) == 0 {
 		step = stepHour
 	}
-	if step == stepHour && len(openHours(p.Date, now)) == 0 {
+	if step == stepHour && len(s.openHours()) == 0 {
 		step = stepDay
 	}
 	return step
@@ -135,30 +140,52 @@ func dayView(s *session) Message {
 }
 
 func hourView(s *session) Message {
-	now := s.now()
 	p := s.conv.Plan
-	hours := lo.Map(openHours(p.Date, now), func(h, _ int) Button {
+	hours := lo.Map(s.openHours(), func(h, _ int) Button {
 		return Button{Text: fmt.Sprintf("%02d", h), Data: fmt.Sprintf("%s:%d", cbHour, h)}
 	})
+	text := under(tripEndsText(s.from(), p), "When do you need to arrive? Pick the hour.")
+	if s.conv.Flow != flowRecurring {
+		text = fmt.Sprintf("Arrive at <b>%s</b> %s. Which hour?", placeName(*p.To), dayPhrase(p.Date, s.now()))
+	}
 	return Message{
-		Text:    fmt.Sprintf("Arrive at <b>%s</b> %s. Which hour?", placeName(*p.To), dayPhrase(p.Date, now)),
+		Text:    text,
 		Buttons: append(lo.Chunk(hours, hoursPerRow), backRow()),
 	}
 }
 
 func minuteView(s *session) Message {
-	now := s.now()
 	p := s.conv.Plan
-	minutes := lo.Map(openMinutes(p.Date, p.Hour, now), func(m, _ int) Button {
+	minutes := lo.Map(s.openMinutes(), func(m, _ int) Button {
 		return Button{Text: fmt.Sprintf("%02d:%02d", p.Hour, m), Data: fmt.Sprintf("%s:%02d", cbMinute, m)}
 	})
+	day := ""
+	if s.conv.Flow != flowRecurring {
+		day = " " + dayPhrase(p.Date, s.now())
+	}
 	return Message{
-		Text:    fmt.Sprintf("Arrive at <b>%s</b> %s at <b>%02d</b>:__. Which minute?", placeName(*p.To), dayPhrase(p.Date, now), p.Hour),
+		Text:    fmt.Sprintf("Arrive at <b>%s</b>%s at <b>%02d</b>:__. Which minute?", placeName(*p.To), day, p.Hour),
 		Buttons: [][]Button{minutes, backRow()},
 	}
 }
 
 func backRow() []Button { return []Button{{Text: "‹ Back", Data: cbBack}} }
+
+// openHours and openMinutes are what the picker offers: what is still ahead on
+// the day picked, or everything for a recurring trip, which has no day.
+func (s *session) openHours() []int {
+	if s.conv.Flow == flowRecurring {
+		return lo.Range(hoursPerDay)
+	}
+	return openHours(s.conv.Plan.Date, s.now())
+}
+
+func (s *session) openMinutes() []int {
+	if s.conv.Flow == flowRecurring {
+		return lo.RangeWithSteps(0, minsPerHour, minuteStep)
+	}
+	return openMinutes(s.conv.Plan.Date, s.conv.Plan.Hour, s.now())
+}
 
 // openHours lists the hours of date with a minute still ahead of now.
 func openHours(date, now time.Time) []int {

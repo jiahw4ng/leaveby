@@ -10,45 +10,52 @@ import (
 // state). A new command replaces it; finishing or cancelling a flow deletes
 // it.
 type Conversation struct {
-	Flow string `json:"flow"` // flowHome, flowPlan or flowPrefs
+	Flow string `json:"flow"` // one of the flows
 	Step string `json:"step"`
 	// PromptID is the message whose buttons answer the current step, or 0.
 	// Taps on any other message's buttons are stale and ignored.
 	PromptID int `json:"prompt_id,omitempty"`
 	// data collected so far
-	Place placeData `json:"place"`
-	Plan  planData  `json:"plan"`
-	Prefs prefsData `json:"prefs"`
+	Place     placeData     `json:"place"`
+	Plan      planData      `json:"plan"`
+	Recurring recurringData `json:"recurring"`
+	Prefs     prefsData     `json:"prefs"`
 }
 
 // Flows.
 const (
-	flowHome   = "set_home"  // /start, for a user without a home (UC08)
-	flowPlaces = "places"    // /places (UC10, UC08)
-	flowPlan   = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
-	flowPrefs  = "prefs"     // /prefs (UC05)
+	flowHome      = "set_home"  // /start, for a user without a home (UC08)
+	flowPlaces    = "places"    // /places (UC10, UC08)
+	flowPlan      = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
+	flowRecurring = "recurring" // /recurring (UC11), with UC08 first if there is no home
+	flowPrefs     = "prefs"     // /prefs (UC05)
 )
 
 // Steps. What each one shows and does is its stepBehaviour (behaviourOf).
 const (
-	stepPlaceChoose  = "place_choose"  // home, saved places and Other location as buttons (UC01 2)
-	stepPlaceSimilar = "place_similar" // use the saved place there instead? Yes or No
-	stepPlaceSave    = "place_save"    // save the location found? Yes or No
-	stepPlace        = "place"         // waiting for a place as text or a location (UC07)
-	stepPlacePick    = "place_pick"    // candidates shown as buttons (UC07 2b)
-	stepPlaceConfirm = "place_confirm" // one place shown, Yes or No (UC07 3)
-	stepPlaces       = "places"        // home and saved places as buttons (UC10 2)
-	stepSavedPlace   = "saved_place"   // home or one saved place shown, with buttons to edit it (UC10 4)
-	stepPlaceLabel   = "place_label"   // waiting for a saved place's label (UC10)
-	stepDay          = "day"           // arrival day picker
-	stepHour         = "hour"          // arrival hour picker
-	stepMinute       = "minute"        // arrival minute picker
-	stepRelax        = "relax"         // offer routes outside the user's filters, Yes or No (UC01 7b)
-	stepOptions      = "options"       // route options shown (UC01 8)
-	stepRoute        = "route"         // chosen route shown, with the UC02 and Back buttons
-	stepAlertConfirm = "alert_confirm" // trip and alert time shown, Yes or No (UC02 2)
-	stepPrefs        = "prefs"         // preferences menu shown (UC05 2)
-	stepPrefsPick    = "prefs_pick"    // a picker for one setting shown (UC05 3)
+	stepPlaceChoose      = "place_choose"      // home, saved places and Other location as buttons (UC01 2)
+	stepPlaceSimilar     = "place_similar"     // use the saved place there instead? Yes or No
+	stepPlaceSave        = "place_save"        // save the location found? Yes or No
+	stepPlace            = "place"             // waiting for a place as text or a location (UC07)
+	stepPlacePick        = "place_pick"        // candidates shown as buttons (UC07 2b)
+	stepPlaceConfirm     = "place_confirm"     // one place shown, Yes or No (UC07 3)
+	stepPlaces           = "places"            // home and saved places as buttons (UC10 2)
+	stepSavedPlace       = "saved_place"       // home or one saved place shown, with buttons to edit it (UC10 4)
+	stepPlaceLabel       = "place_label"       // waiting for a saved place's label (UC10)
+	stepDay              = "day"               // arrival day picker
+	stepHour             = "hour"              // arrival hour picker
+	stepMinute           = "minute"            // arrival minute picker
+	stepRelax            = "relax"             // offer routes outside the user's filters, Yes or No (UC01 7b)
+	stepOptions          = "options"           // route options shown (UC01 8)
+	stepRoute            = "route"             // chosen route shown, with the UC02 and Back buttons
+	stepAlertConfirm     = "alert_confirm"     // trip and alert time shown, Yes or No (UC02 2)
+	stepRecurring        = "recurring"         // recurring trips, numbered (UC11 2)
+	stepRecurringOpen    = "recurring_open"    // one recurring trip shown, with Delete
+	stepRecurringDelete  = "recurring_delete"  // delete it? Yes or No
+	stepDays             = "days"              // the days it repeats on, as toggles
+	stepRecurringConfirm = "recurring_confirm" // the new recurring trip shown, Yes or No
+	stepPrefs            = "prefs"             // preferences menu shown (UC05 2)
+	stepPrefsPick        = "prefs_pick"        // a picker for one setting shown (UC05 3)
 )
 
 // What a place being resolved is for.
@@ -124,26 +131,33 @@ type keptSafe struct {
 // Callback data. Telegram allows 64 bytes, so buttons carry short
 // references into the conversation (design: Buttons).
 const (
-	cbYes         = "yes"
-	cbNo          = "no"
-	cbBack        = "back"  // the time picker's previous step, or the route options
-	cbPick        = "pick"  // pick:<index> or pick:none
-	cbPickNone    = "none"  // the value of pick:none
-	cbDay         = "day"   // day:0 today, day:1 tomorrow
-	cbHour        = "hr"    // hr:<0-23>
-	cbMinute      = "min"   // min:<00-50>
-	cbOption      = "opt"   // opt:<index>
-	cbChangeFrom  = "from"  // change the start, from the route options
-	cbChangeTo    = "to"    // change the destination, from the route options
-	cbChangeTime  = "when"  // change the arrival time, from the route options
-	cbPlace       = "sp"    // sp:<saved place ID>, or sp:0 for home
-	cbPlaceOther  = "other" // a start or destination that is not saved
-	cbPlaceAdd    = "add"   // save another place
-	cbPlaceLabel  = "label" // edit the label of the place shown
-	cbPlaceMove   = "move"  // edit the location of the place shown
-	cbPlaceDelete = "del"   // delete the place shown
-	cbAlert       = "alert" // set an alert for the chosen route (UC02)
-	cbPref        = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
+	cbYes             = "yes"
+	cbNo              = "no"
+	cbBack            = "back"  // the time picker's previous step, or the route options
+	cbPick            = "pick"  // pick:<index> or pick:none
+	cbPickNone        = "none"  // the value of pick:none
+	cbDay             = "day"   // day:0 today, day:1 tomorrow
+	cbHour            = "hr"    // hr:<0-23>
+	cbMinute          = "min"   // min:<00-50>
+	cbOption          = "opt"   // opt:<index>
+	cbChangeFrom      = "from"  // change the start, from the route options
+	cbChangeTo        = "to"    // change the destination, from the route options
+	cbChangeTime      = "when"  // change the arrival time, from the route options
+	cbPlace           = "sp"    // sp:<saved place ID>, or sp:0 for home
+	cbPlaceOther      = "other" // a start or destination that is not saved
+	cbPlaceAdd        = "add"   // save another place
+	cbPlaceLabel      = "label" // edit the label of the place shown
+	cbPlaceMove       = "move"  // edit the location of the place shown
+	cbPlaceDelete     = "del"   // delete the place shown
+	cbRecurring       = "rt"    // rt:<recurring trip ID>
+	cbRecurringAdd    = "add"
+	cbRecurringDelete = "del"
+	cbWeekday         = "wd" // wd:<0 Monday to 6 Sunday>, or one of:
+	weekdayAll        = "all"
+	weekdayNone       = "none"
+	weekdayDone       = "done"
+	cbAlert           = "alert" // set an alert for the chosen route (UC02)
+	cbPref            = "pref"  // pref:<field>[:<value>], see prefs.go (UC05)
 	// trip:<trip ID>:<action>, or trip:list. These belong to the user's
 	// trips, not the current flow, so they work at any time (UC09).
 	cbTrip       = "trip"

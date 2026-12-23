@@ -43,14 +43,14 @@ func TestSavedPlaces(t *testing.T) {
 
 	inUse, err := s.DeletePlace(ctx, 6, id, time.Now())
 	require.NoError(t, err)
-	assert.Empty(t, inUse)
+	assert.False(t, inUse.Any())
 	saved, err = s.SavedPlaces(ctx, 5)
 	require.NoError(t, err)
 	assert.Len(t, saved, 1, "not user 6's to delete")
 
 	inUse, err = s.DeletePlace(ctx, 5, id, time.Now())
 	require.NoError(t, err)
-	assert.Empty(t, inUse)
+	assert.False(t, inUse.Any())
 	_, err = s.SavePlace(ctx, 5, "work", oasis)
 	require.NoError(t, err, "the label is free again")
 }
@@ -96,7 +96,7 @@ func TestDeletePlace_InUse(t *testing.T) {
 		trips, err := s.DeletePlace(ctx, 5, id, now)
 		require.NoError(t, err)
 		ids := []int64{}
-		for _, tr := range trips {
+		for _, tr := range trips.Trips {
 			ids = append(ids, tr.ID)
 		}
 		return ids
@@ -199,9 +199,9 @@ func TestMovePlace(t *testing.T) {
 	}
 	using := func(placeID int64) []int64 {
 		t.Helper()
-		trips, err := s.TripsUsingPlace(ctx, 5, placeID, time.Now())
+		use, err := s.PlaceUse(ctx, 5, placeID, time.Now())
 		require.NoError(t, err)
-		return lo.Map(trips, func(tr bot.Trip, _ int) int64 { return tr.ID })
+		return lo.Map(use.Trips, func(tr bot.Trip, _ int) int64 { return tr.ID })
 	}
 	there, back := schedule(home, work), schedule(work, home)
 	elsewhere := schedule(core.Place{Name: "X", LatLng: core.LatLng{Lat: 1.3, Lng: 103.8}}, home)
@@ -256,7 +256,7 @@ func TestMovePlace(t *testing.T) {
 
 	inUse, err := s.DeletePlace(ctx, 5, id, time.Now())
 	require.NoError(t, err)
-	assert.Empty(t, inUse, "no trip uses it now")
+	assert.False(t, inUse.Any(), "no trip uses it now")
 	ok, err = s.MovePlace(ctx, 5, id, oasis, nil)
 	require.NoError(t, err)
 	assert.False(t, ok, "deleted")
@@ -269,9 +269,9 @@ func TestMovePlace_Home(t *testing.T) {
 	ok, err := s.MovePlace(ctx, 5, 0, oasis, nil)
 	require.NoError(t, err)
 	assert.False(t, ok, "no home yet")
-	trips, err := s.TripsUsingPlace(ctx, 5, 0, time.Now())
+	use, err := s.PlaceUse(ctx, 5, 0, time.Now())
 	require.NoError(t, err)
-	assert.Empty(t, trips)
+	assert.False(t, use.Any())
 
 	u := bot.NewUser(5, 50)
 	home := bartley

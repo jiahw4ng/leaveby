@@ -2,7 +2,7 @@
 
 Dec 14, 2026 · @Wang Jia Hua · updated Dec 19, 2026
 
-Ten use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home, viewing scheduled trips and managing saved places.
+Eleven use cases cover LeaveBy (LB): finding the latest departure, setting and receiving alerts, the missed-departure fallback, route preferences, sheltered routes, resolving places to coordinates, changing home, viewing scheduled trips, managing saved places and recurring trips.
 
 - **System:** LeaveBy (LB), which tells a commuter the latest time to leave by public transport and alerts them before it passes.
 - **Primary actor:** User, a commuter who uses LB through its Telegram bot. LB shows results and sends alerts as Telegram messages.
@@ -599,7 +599,7 @@ flowchart TD
 **MSS:**
 
 1. User chooses to view their scheduled trips.
-2. LB lists the trips that are scheduled or under way (3b), the soonest to leave first, each with its arrival time, start and destination.
+2. LB lists the trips that are scheduled or under way (3b), other than those of recurring trips (UC11), the soonest to leave first, each with its arrival time, start and destination.
 3. User picks a trip.
 4. LB shows the start, destination, arrival time, route, latest departure time, safe departure time and alert time, with "Cancel trip", "Missed it" and "Back" buttons. If the routing service still offers the route, LB adds it step by step.
 
@@ -608,7 +608,7 @@ Use case ends.
 **Extensions:**
 
 - 2a. User has no scheduled trip, and none under way (3b).
-  - 2a1. LB says so and suggests planning one (UC01).
+  - 2a1. LB says so and suggests planning one (UC01), or viewing the recurring trips (UC11) if one of theirs is scheduled.
   - Use case ends.
 - 3a. The trip is over since LB listed it.
   - 3a1. LB says the trip is no longer scheduled.
@@ -638,7 +638,7 @@ Use case ends.
 
 **Preconditions:** None.
 
-**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted. When a place moves, the trips from or to it that are still to leave move with it, or nothing changes.
+**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a recurring trip, a scheduled trip or one under way starts or ends at is never deleted. When a place moves, the trips from or to it that are still to leave move with it, or nothing changes.
 
 **MSS:**
 
@@ -673,7 +673,7 @@ Use case ends.
 - 5b. User chooses to delete the place.
   - 5b1. LB deletes it.
   - Use case resumes from step 2.
-- 5b1a. A trip that is scheduled or under way starts or ends at the place.
+- 5b1a. A recurring trip, or a trip that is scheduled or under way, starts or ends at the place.
   - 5b1a1. LB keeps the place, and names the trip and how many others use it.
   - Use case resumes from step 4.
 - 5c. User chooses to go back.
@@ -687,4 +687,63 @@ Use case ends.
   - \*a1. LB says so.
   - Use case resumes from step 2.
 - \*b. At any time, User chooses to cancel.
+  - Use case ends.
+
+## UC11 Manage recurring trips
+
+**System:** LeaveBy (LB)
+
+**Use case:** UC11 - Manage Recurring Trips
+
+**Actor:** User
+
+**Preconditions:** None.
+
+**Guarantees:** A User has at most 5 recurring trips. For each arrival of a recurring trip, LB schedules at most one trip, or tells the User why there is none. A recurring trip follows its places when they move (UC08, UC10).
+
+**MSS:**
+
+1. User chooses to manage their recurring trips.
+2. LB lists them, each with its days, arrival time, start and destination, with a button for each and one to add another.
+3. User chooses to add one.
+4. LB requests the start and destination, as in UC01 steps 2-4.
+5. LB requests the arrival hour and minute.
+6. User picks them.
+7. LB requests the days of the week, with buttons to select or clear all.
+8. User picks at least one day.
+9. LB shows the recurring trip and the day of its first trip, and requests confirmation.
+10. User confirms.
+11. LB saves the recurring trip.
+12. Use case resumes from step 2.
+
+**Planning each trip:** on each of the days, 2 hours plus the User's lead time before the arrival, LB finds the routes as in UC01 step 7, takes the one that leaves latest and schedules it. From then on it is a trip like any other (UC03), but it is shown here and not in UC09.
+
+**Extensions:**
+
+- 3a. User picks a recurring trip.
+  - 3a1. LB shows it with its next trip: when to leave and by which route if it is planned, or when LB will plan it.
+  - 3a2. User chooses to delete it, and confirms.
+  - 3a3. LB deletes it, and cancels its trip if one is still to leave.
+  - Use case resumes from step 2.
+- 3a2a. User chooses to go back.
+  - Use case resumes from step 2.
+- 3b. User already has 5 recurring trips.
+  - 3b1. LB says so and suggests deleting one.
+  - Use case resumes from step 2.
+- 3c. User has no home set.
+  - 3c1. LB performs UC08 Change Home.
+  - Use case resumes from step 4.
+- 8a. User picks no day.
+  - 8a1. LB asks for at least one.
+  - Use case resumes from step 7.
+- 9a. An arrival today is too soon to be planned ahead.
+  - 9a1. LB starts from the next one, and suggests UC01 for today's.
+  - Use case resumes from step 10.
+- 10a. User declines.
+  - Use case resumes from step 2.
+- \*a. A trip cannot be planned: nothing arrives on time, the routing service stays unavailable for a few minutes, or the User has 10 scheduled trips.
+  - \*a1. LB tells the User why, and goes on to the next day.
+- \*b. Only routes outside the User's preferences arrive on time.
+  - \*b1. LB schedules the one that leaves latest, and tells the User that it is outside their preferences.
+- \*c. At any time, User chooses to cancel.
   - Use case ends.

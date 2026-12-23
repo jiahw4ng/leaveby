@@ -41,10 +41,11 @@
 - Steps: `place_choose` (the button list), `place_similar` (Yes/No), `place_save` (Yes/No) and `place_label` (typed text). Callback data: `sp:0` for home, `sp:<place id>`, `other`.
 
 ## 5. Recurring trips
-- Stored: start, destination, arrival time (HH:MM, SGT), days (bitmask Mon…Sun, eg. Mon and Thurs only is 1001000) and active.
+- Stored: start, destination, arrival time (HH:MM, SGT), days (bitmask Mon…Sun, eg. Mon and Thurs only is 1001000) and the next arrival to plan. There is no "active" flag, since a series cannot be paused, only deleted.
     - Cannot store routes since Google's terms of service forbid storing them. The bot must plan each trip on the day it is due, and if it fails, send a message and try again the next day.
 - Flow: start and destination (section 4), then hour and minute pickers (no day step), then day toggles Mon–Sun (✅) with "Select all", "Clear all" and "Done" (refused with no day on), then a confirm summary with Yes/No.
-- A river job, `PlanRecurring`, runs at arrival time minus (2 h + lead time) on each selected day. It plans with `Planner.Plan`, takes the top option, schedules an ordinary trip linked to the series, then reschedules itself for the next selected day. On no route, Google down or the 10-trip cap, it sends "Couldn't plan today's trip" and the series continues.
+- A river job, `PlanRecurring`, runs at arrival time minus (2 h + lead time) on each selected day. It plans with `Planner.Plan`, takes the route that leaves latest, schedules an ordinary trip linked to the series, then adds a new job for the next selected day. On no route, Google down (after a few minutes of retries) or the 10-trip cap, it sends "I couldn't plan your recurring trip" and the series continues. If only a route outside the user's preferences arrives on time, it is used and the user is told.
+- A new series starts with the first arrival whose planning time is still ahead. If today's is too soon, the confirm summary points to /plan for it.
 
 ## 6. Manage places
 - Shows a button for home and each saved place, and ➕ Add place. Tapping a place shows its label and full address, with ✏️ Edit label, 📍 Edit location, 🗑 Delete and ⬅ Back. Home has only 📍 Edit location (the existing UC08 flow) and ⬅ Back.
@@ -112,20 +113,20 @@ Decided:
 - There is no "Skip next"
 
 Storage and job:
-- [ ] Migration 00005: `recurring_trips` and `trips.recurring_trip_id`
-- [ ] Store and MemStore: `SaveRecurringTrip` (at most 5), list and delete. Saving also adds the first job, in the same transaction
-- [ ] `DeletePlace`: also refuse while a series uses the place
-- [ ] Next-day calculation, as a pure function: across midnight and the end of the week
-- [ ] `PlanRecurring` job, registered in `jobs.NewClient`. Retries must not create a second trip for the same day
-- [ ] Changing the lead time also moves waiting `PlanRecurring` jobs
-- [ ] Deleting a series cancels its scheduled trip and stops its job
+- [x] Migration 00005: `recurring_trips` and `trips.recurring_trip_id`
+- [x] Store and MemStore: `SaveRecurringTrip` (at most 5), list and delete. Saving also adds the first job, in the same transaction
+- [x] `DeletePlace`: also refuse while a series uses the place
+- [x] Next-day calculation, as a pure function: across midnight and the end of the week
+- [x] `PlanRecurring` job, registered in `jobs.NewClient`. Retries must not create a second trip for the same day
+- [x] Changing the lead time also moves waiting `PlanRecurring` jobs
+- [x] Deleting a series cancels its scheduled trip and stops its job
 
 Bot:
-- [ ] /recurring: chooser, hour and minute without a day, day toggles, confirm
-- [ ] List of series, each with 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
-- [ ] /trips leaves out recurring trips
-- [ ] Tests: the recurring cases in section 8, for bot, jobs and store
-- [ ] Docs: new use cases, data model, rechecks and alerts
+- [x] /recurring: chooser, hour and minute without a day, day toggles, confirm
+- [x] List of series, each with 🗑 Delete and ⬅ Back. Until the menu exists, open it from /recurring
+- [x] /trips leaves out recurring trips
+- [x] Tests: the recurring cases in section 8, for bot, jobs and store
+- [x] Docs: new use cases, data model, rechecks and alerts
 
 ### Phase 5: /start menu (section 2)
 Decide first:
