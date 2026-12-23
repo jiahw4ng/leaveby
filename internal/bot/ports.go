@@ -21,7 +21,7 @@ type Update struct {
 	ChatID int64 // the private chat with that user
 
 	// The following fields are mutually exclusive.
-	Command  string       // "plan" for /plan, lower case, without arguments
+	Command  string       // "start" for /start, lower case, without arguments
 	Location *core.LatLng // a shared Telegram location
 	Button   *ButtonTap
 	Text     string

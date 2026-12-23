@@ -5,18 +5,35 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/jiahw4ng/leaveby/internal/bot"
 )
 
 func TestCommand_UnknownShowsHelp(t *testing.T) {
 	h := newHarness(t)
 	h.command("frobnicate")
-	requireContains(t, h.last(), "/plan", "/places", "/cancel")
+	for _, c := range bot.Menu() {
+		requireContains(t, h.last(), "\n/"+c.Name+" – "+c.Description)
+	}
+}
+
+// Planning starts from the menu, which asks which kind of trip, and home is
+// changed from /places.
+func TestCommand_PlanAndHomeAreGone(t *testing.T) {
+	for _, name := range []string{"plan", "home"} {
+		h := newHarness(t)
+		h.setHome()
+		h.command(name)
+		requireContains(t, h.last(), "/start – Plan a trip")
+		require.NotContains(t, h.last(), "/"+name)
+		require.False(t, h.inFlow())
+	}
 }
 
 func TestText_OutsideAFlowShowsHelp(t *testing.T) {
 	h := newHarness(t)
 	h.text("hello")
-	requireContains(t, h.last(), "/plan")
+	requireContains(t, h.last(), "/start")
 	require.Equal(t, int64(chatID), h.user().ChatID, "anyone who writes becomes a user")
 }
 
@@ -50,7 +67,7 @@ func TestButton_StaleTapIsRefused(t *testing.T) {
 	confirm := h.sender.count()
 	yes, _ := h.sender.button(confirm, "Yes")
 
-	h.command("plan") // a new command replaces the flow
+	h.command("recurring") // a new command replaces the flow
 	h.tapOn(confirm, yes.Data)
 	require.Equal(t, "This button has expired.", h.notice)
 	require.Nil(t, h.user().Home)
@@ -59,7 +76,7 @@ func TestButton_StaleTapIsRefused(t *testing.T) {
 func TestButton_WrongButtonForStepIsRefused(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	confirm := h.sender.count()
@@ -69,7 +86,7 @@ func TestButton_WrongButtonForStepIsRefused(t *testing.T) {
 
 func TestConversationSurvivesTheStore(t *testing.T) {
 	// MemStore keeps conversations as JSON, as Postgres will: the whole
-	// /plan flow, with Google results held mid-flow, must round-trip.
+	// ad-hoc trip flow, with Google results held mid-flow, must round-trip.
 	h := newHarness(t)
 	h.setHome()
 	h.planTo("oasis lrt", "13", "00")
@@ -96,7 +113,7 @@ func TestHandle_FailureResetsTheFlow(t *testing.T) {
 func TestTaps_EditInsteadOfSending(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	sent := h.sender.count()

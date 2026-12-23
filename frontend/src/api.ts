@@ -12,7 +12,7 @@ export async function fetchRoute(): Promise<Route> {
   const res = await fetch("api/route?m=" + encodeURIComponent(m), {
     headers: { Authorization: "tma " + tg.initData },
   });
-  if (res.status === 404) throw new Error("This route is no longer shown in the chat. Plan again with /plan.");
+  if (res.status === 404) throw new Error("This route is no longer shown in the chat. Plan again with /start.");
   if (res.status === 401) throw new Error("This map has expired. Close it and tap 🗺 Map again.");
   if (!res.ok) throw new Error("Something went wrong. Please try again later.");
   return res.json();

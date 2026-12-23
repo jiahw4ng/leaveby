@@ -185,18 +185,24 @@ func (h *harness) setHome() {
 	h.tap("Yes")
 }
 
-// planDest goes through /plan from home to the arrival day for dest, which is
+// startPlan starts an ad-hoc trip from the menu.
+func (h *harness) startPlan() {
+	h.t.Helper()
+	h.openMenu("🧭 Plan a new trip", "New ad-hoc trip")
+}
+
+// planDest plans an ad-hoc trip from home to the arrival day for dest, which is
 // confirmed and not saved.
 func (h *harness) planDest(query string) {
 	h.t.Helper()
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text(query)
 	h.tap("Yes")
 	h.tap("No")
 }
 
-// planTo goes through /plan to the options for dest, arriving at hh:mm today.
+// planTo plans an ad-hoc trip up to the options for dest, arriving at hh:mm today.
 func (h *harness) planTo(query, hour, minute string) {
 	h.t.Helper()
 	h.planDest(query)

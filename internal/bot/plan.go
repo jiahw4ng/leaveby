@@ -32,7 +32,8 @@ func routeBehaviour() stepBehaviour {
 	return stepBehaviour{view: routeView, onButton: (*session).routeButton}
 }
 
-// startPlan is /plan (UC01).
+// startPlan plans an ad-hoc trip (UC01), from the menu. It has no command,
+// since a user who wants to plan a trip may want a recurring one.
 func (s *session) startPlan(ctx context.Context) error { return s.startTrip(ctx, flowPlan) }
 
 // startTrip starts flow, which plans a trip, by asking for the start. A user

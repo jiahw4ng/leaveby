@@ -547,7 +547,7 @@ Use case ends.
 
 **Extensions:**
 
-- 1a. User has no home yet: they are new (`/start`), or tried to plan a trip without one (UC01).
+- 1a. User has no home yet: they are new (`/start`), or tried to plan a trip without one (UC01, UC11).
   - 1a1. LB requests the home location, suggesting a Telegram location share for accuracy.
   - 1a2. LB performs UC07 Resolve Place.
   - Use case resumes from step 6.

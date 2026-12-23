@@ -105,7 +105,7 @@ func recurringSavedText(r RecurringTrip, now time.Time) string {
 func firstTripText(r RecurringTrip, now time.Time) string {
 	out := "The first trip is " + dayPhrase(r.Next, now) + "."
 	if today := r.Weekly.Next(now); today.Before(r.Next) {
-		out += " For the one " + dayPhrase(today, now) + ", use /plan."
+		out += " For the one " + dayPhrase(today, now) + ", plan an ad-hoc trip with /start."
 	}
 	return out
 }
@@ -129,7 +129,7 @@ const (
 func RecurringFailedMessage(r RecurringTrip, why PlanFailure, next, now time.Time) Message {
 	reason := map[PlanFailure]string{
 		PlanNoneOnTime:   "No public transport arrives on time.",
-		PlanRoutingDown:  "I couldn't reach the routing service. You can still try /plan.",
+		PlanRoutingDown:  "I couldn't reach the routing service. You can still try an ad-hoc trip with /start.",
 		PlanTooManyTrips: fmt.Sprintf("You already have %d scheduled trips, the most I can keep.", MaxScheduledTrips),
 		PlanSamePlace:    "It starts and ends at the same place.",
 	}[why]

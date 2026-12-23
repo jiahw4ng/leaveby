@@ -226,8 +226,8 @@ func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 		if err := s.sayWithoutButtons(ctx, Message{Text: homeSetText(p)}); err != nil {
 			return err
 		}
-		if flow == flowPlan || flow == flowRecurring {
-			return s.choosePlace(ctx, placeStart, false, "") // UC01 1a: resume from step 2
+		if flow == flowRecurring {
+			return s.choosePlace(ctx, placeStart, false, "") // UC11 3c: resume from step 4
 		}
 		s.conv = Conversation{Flow: flowMenu} // /start: on to the menu
 		if err := s.loadGlance(ctx); err != nil {

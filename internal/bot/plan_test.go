@@ -9,25 +9,23 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
+// The way to a trip is through the menu, which needs a home first.
 func TestPlan_WithoutHomeSetsHomeFirst(t *testing.T) {
 	h := newHarness(t)
-	h.command("plan")
-	texts := h.sender.texts()
-	requireContains(t, texts[0], "First, I need your home")
-	requireContains(t, texts[1], "Where is home?")
-
+	h.command("start")
+	requireContains(t, h.last(), "Where is home?")
 	h.text("bartley mrt")
-	sent := h.sender.count()
 	h.tap("Yes")
-	require.Equal(t, sent, h.sender.count(), "the tap edits the confirmation, sending nothing")
-	requireContains(t, h.last(), "Home set to", "What is your starting location?")
-	require.Equal(t, []string{"🏠 Home", "Other location"}, h.labels())
+	h.tap("🧭 Plan a new trip")
+	h.tap("New ad-hoc trip")
+	require.Equal(t, askStart, h.last())
+	require.Equal(t, []string{"🏠 Home", "Other location", "⬅ Back"}, h.labels())
 }
 
 func TestPlan_LatestDepartureSafeDepartureAndFallback(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	requireContains(t, h.last(), "Is this where you're going?", "OASIS LRT STATION (PE6)")
@@ -278,7 +276,7 @@ func TestPlan_DecliningOtherModesEnds(t *testing.T) {
 
 	h.planTo("oasis lrt", "13", "00")
 	h.tap("No")
-	requireContains(t, h.last(), "OK. Use /plan to try another time or place.")
+	requireContains(t, h.last(), "OK. Use /start to try another time or place.")
 	require.False(t, h.inFlow())
 }
 

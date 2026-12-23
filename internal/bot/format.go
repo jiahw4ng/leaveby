@@ -18,15 +18,7 @@ import (
 // stop names, services) goes through esc.
 
 const (
-	textWelcome = "Hi! I'm LeaveBy. I tell you the latest time you can leave and still arrive on time by bus, MRT or LRT."
-	textHelp    = "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" +
-		"/start – open the menu\n" +
-		"/plan – find the latest time to leave\n" +
-		"/trips – see or cancel your scheduled trips\n" +
-		"/recurring – trips that repeat every week\n" +
-		"/places – your home and saved places\n" +
-		"/prefs – change your route and alert settings\n" +
-		"/cancel – stop what you're doing"
+	textWelcome         = "Hi! I'm LeaveBy. I tell you the latest time you can leave and still arrive on time by bus, MRT or LRT."
 	textCancelled       = "Cancelled."
 	textNothingToCancel = "Nothing to cancel."
 	textExpired         = "This button has expired."
@@ -49,13 +41,13 @@ const (
 	textReplanning    = "Planning your trips again…"
 	textSearching     = "Searching for routes…"
 	textRoutingDown   = "I couldn't reach the routing service. Please try again later."
-	textNoRoutesShown = "OK. Use /plan to try another time or place."
+	textNoRoutesShown = "OK. Use /start to try another time or place."
 	textRideHailing   = "Consider a taxi or ride-hailing."
 
-	textDeparturePassed = "That departure has passed. Use /plan to plan again."
+	textDeparturePassed = "That departure has passed. Use /start to plan again."
 	textNoAlert         = "OK, no alert set."
-	textNoTrip          = "You have no scheduled trips. Use /plan to plan one, then set an alert."
-	textSamePlace       = "That trip starts and ends at the same place. Use /plan to plan another."
+	textNoTrip          = "You have no scheduled trips. Use /start to plan one, then set an alert."
+	textSamePlace       = "That trip starts and ends at the same place. Use /start to plan another."
 	textTripOver        = "This trip is no longer scheduled."
 
 	textAskSave   = "Which place do you want to save? Send a place name, postal code or address, or share a location."
@@ -70,6 +62,13 @@ const (
 	// way to give a place.
 	shareLocation = "share your location (📎 › Location)"
 )
+
+// helpText says what the bot does and lists its commands, as Telegram's menu
+// does.
+func helpText() string {
+	lines := lo.Map(commands, func(c command, _ int) string { return "/" + c.name + " – " + c.description })
+	return "I tell you the latest time you can leave and still arrive on time by public transport.\n\n" + strings.Join(lines, "\n")
+}
 
 func esc(s string) string { return html.EscapeString(s) }
 
@@ -580,7 +579,7 @@ func tripSummary(t Trip, now time.Time) string {
 
 // tooManyTripsText refuses another trip (UC02 1a).
 func tooManyTripsText() string {
-	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, or delete a recurring trip with /recurring, then use /plan again.", MaxScheduledTrips)
+	return fmt.Sprintf("You already have %d scheduled trips, the most I can keep. Cancel one with /trips, or delete a recurring trip with /recurring, then plan this one again with /start.", MaxScheduledTrips)
 }
 
 // tripsText lists the user's trips, numbered as their buttons are (UC09 2).

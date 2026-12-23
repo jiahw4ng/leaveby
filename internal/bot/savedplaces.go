@@ -54,7 +54,7 @@ func placeLabelBehaviour() stepBehaviour {
 	}
 }
 
-// startPlaces is /places (UC10), and /home, its older name.
+// startPlaces is /places (UC10).
 func (s *session) startPlaces(ctx context.Context) error { return s.showPlaces(ctx, "") }
 
 // showPlaces starts the flow over, at the places as they are now.

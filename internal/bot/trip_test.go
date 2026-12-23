@@ -174,7 +174,7 @@ func TestAlert_DeparturePassed(t *testing.T) {
 	h.chooseRoute("11", "10") // leave 10:27
 	h.clock.Advance(3 * time.Minute)
 	h.tap("🔔 Set alert")
-	requireContains(t, h.last(), "That departure has passed. Use /plan to plan again.")
+	requireContains(t, h.last(), "That departure has passed. Use /start to plan again.")
 	require.False(t, h.inFlow())
 
 	// Or passing while the user decides.
@@ -203,7 +203,7 @@ func (h *harness) scheduleTrip() bot.Trip {
 func TestTrip_None(t *testing.T) {
 	h := newHarness(t)
 	h.command("trips")
-	requireContains(t, h.last(), "You have no scheduled trips.", "/plan")
+	requireContains(t, h.last(), "You have no scheduled trips.", "/start")
 	require.Empty(t, h.labels())
 }
 

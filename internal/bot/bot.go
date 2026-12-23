@@ -6,7 +6,7 @@
 // The files: bot.go dispatches updates, stepbehaviour.go looks up what each
 // step of a flow shows and does, menu.go shows the menu (UC12), place.go
 // resolves places (UC07, UC08), chooser.go asks for a trip's start and
-// destination, savedplaces.go runs /places (UC10), plan.go runs /plan (UC01,
+// destination, savedplaces.go runs /places (UC10), plan.go plans ad-hoc trips (UC01,
 // UC04), timepicker.go builds the arrival time picker, recurring.go runs
 // /recurring (UC11) and recurringtext.go writes its messages, trip.go sets a
 // trip's alert (UC02) and lists, shows or cancels trips (UC09), prefs.go runs
@@ -28,21 +28,20 @@ import (
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
 
-// command is a slash command: its name, its line in Telegram's menu and what it does. Each run
+// command is a slash command: its name, its line in Telegram's menu and
+// the help text, and what it does. Each run
 // replaces the current flow.
 type command struct {
 	name        string
-	description string // empty keeps the command out of the menu
+	description string
 	run         func(*session, context.Context) error
 }
 
 var commands = []command{
-	{"start", "Open the menu", (*session).start},
-	{"plan", "Find the latest time to leave", (*session).startPlan},
+	{"start", "Plan a trip, or open the menu", (*session).start},
 	{"trips", "See or cancel your scheduled trips", (*session).showTrips},
 	{"recurring", "Trips that repeat every week", (*session).startRecurring},
 	{"places", "Your home and saved places", (*session).startPlaces},
-	{"home", "", (*session).startPlaces}, // the older name of /places
 	{"prefs", "Change your route and alert settings", (*session).startPrefs},
 	{"cancel", "Stop what you are doing", (*session).cancel},
 }
@@ -52,9 +51,7 @@ type MenuItem struct{ Name, Description string }
 
 // Menu lists the commands for Telegram's menu, in order.
 func Menu() []MenuItem {
-	return lo.FilterMap(commands, func(c command, _ int) (MenuItem, bool) {
-		return MenuItem{c.name, c.description}, c.description != ""
-	})
+	return lo.Map(commands, func(c command, _ int) MenuItem { return MenuItem{c.name, c.description} })
 }
 
 // TelegramBot handles updates. Its fields are set once at start-up; it is safe for
@@ -212,7 +209,7 @@ func (s *session) command(ctx context.Context, name string) error {
 	cmd, ok := lo.Find(commands, func(c command) bool { return c.name == name })
 	if !ok {
 		s.end()
-		return s.sayWithoutButtons(ctx, Message{Text: textHelp})
+		return s.sayWithoutButtons(ctx, Message{Text: helpText()})
 	}
 	return cmd.run(s, ctx)
 }
@@ -259,7 +256,7 @@ func (s *session) button(ctx context.Context, tap ButtonTap) (string, error) {
 // input handles text or a shared location.
 func (s *session) input(ctx context.Context, text string, loc *core.LatLng) error {
 	if s.conv.Step == "" {
-		return s.sayWithoutButtons(ctx, Message{Text: textHelp})
+		return s.sayWithoutButtons(ctx, Message{Text: helpText()})
 	}
 	onInput := behaviourOf(s.conv.Step).onInput
 	if onInput == nil {

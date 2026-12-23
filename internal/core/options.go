@@ -6,7 +6,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// Option is one of the route options /plan offers (US5). Preferences differ
+// Option is one of the route options an ad-hoc trip offers (US5). Preferences differ
 // from trip to trip, so instead of a stored sort order the user sees the best
 // route for each option and picks one.
 type Option string

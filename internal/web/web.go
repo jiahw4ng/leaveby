@@ -1,5 +1,5 @@
 // Package web serves the route map: a Telegram Mini App that draws the
-// route a user chose in /plan on a Google map. The bot's Map button opens
+// route a user chose for an ad-hoc trip on a Google map. The bot's Map button opens
 // /map?m=<message ID>; the page then asks /api/route for the route, sending
 // the launch data Telegram signed so the server knows whose route it is.
 //

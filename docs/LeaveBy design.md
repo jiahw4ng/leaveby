@@ -22,7 +22,7 @@ Key decisions:
 
 - **Several trips at once.** A user may have up to 10 scheduled trips (`bot.MaxScheduledTrips`), each with its own recheck job. `ScheduleTrip` checks the limit with the user's row locked, so two saves at once cannot pass it.
 - **Use coordinates for maximum accuracy.** Every place is resolved to WGS84 coordinates before routing. Postal codes and addresses are only kept for display. For WGS84, 5-6 decimal places is accurate enough (0.11-1.1 m at the equator).
-- **Route options, not a sort setting.** `/plan` shows the best route for each of leave latest, cheapest, least walking and fewest transfers, and the user picks one. Preferences can differ from trip to trip, so no sort order is stored.
+- **Route options, not a sort setting.** Planning an ad-hoc trip shows the best route for each of leave latest, cheapest, least walking and fewest transfers, and the user picks one. Preferences can differ from trip to trip, so no sort order is stored.
 - **Plan conservatively.** The search may miss a run that Google did not return. That only makes the suggested departure earlier than strictly possible, never later. Precision near departure comes from live rechecks and the user's buffer, not from the search.
 - **Pure core.** All planning logic sits in a package with no I/O, behind interfaces, so it can be tested with fakes.
 - **Durable scheduling.** Rechecks and alerts are jobs stored in Postgres, not in-memory timers, so a restart loses nothing.
@@ -259,13 +259,13 @@ The safe departure is the chosen route's latest on-time run for the arrival time
 - **Otherwise one arrive-by request** for the arrival time minus the buffer, with no from-now or refine requests. Take the chosen route's latest on-time run from it and the pool, or the leave-latest route if the chosen one is absent. A run Google leaves out only makes the safe departure earlier, which is the safe side.
 - **None:** if the buffered arrival time has passed, there is no safe departure.
 
-So `/plan` costs 2 requests with a small buffer and 3 with a large one. At most it is 12: 5 for the search, 5 for an all-modes search (7b), 1 for the safe departure and 1 for a fallback that cannot reuse the refine. Those last two are per route the user opens: every route shows its fallback, and each one opened costs up to 2 more requests.
+So planning an ad-hoc trip costs 2 requests with a small buffer and 3 with a large one. At most it is 12: 5 for the search, 5 for an all-modes search (7b), 1 for the safe departure and 1 for a fallback that cannot reuse the refine. Those last two are per route the user opens: every route shows its fallback, and each one opened costs up to 2 more requests.
 
 ### Fallback (UC04)
 
 Request itineraries departing 1 minute after the latest departure, or from now during a recheck (UC03 extension \*d). Take the earliest-arriving one that passes the filters and report how many minutes after the arrival time it arrives. If none exists, report that only ride-hailing remains.
 
-For the leave-latest route this is the question the search's last refine request already asked, so while the user is still in `/plan` its answer is reused and the fallback costs no request. The search keeps each request with its answer for this, only as long as the route options. Runs that have left since are dropped from a reused answer. Any other route, or a fallback during a recheck, costs one request.
+For the leave-latest route this is the question the search's last refine request already asked, so while the user is still planning the trip its answer is reused and the fallback costs no request. The search keeps each request with its answer for this, only as long as the route options. Runs that have left since are dropped from a reused answer. Any other route, or a fallback during a recheck, costs one request.
 
 ### Fares
 
@@ -457,7 +457,7 @@ CREATE TABLE api_tokens (
 
 Notes:
 
-- **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before `/plan`.
+- **users.home\_place\_id:** NULL until onboarding is done. `/start` creates the user row first, so the set-home conversation has a user to belong to. A user without a home is sent to UC08 before the menu or a new recurring trip.
 - **users.lead\_minutes:** `bot.User.LeadMin`, not part of `core.Prefs`, since routing does not use it. Always used for the alert time; trips do not store their own, and UC02 does not ask for one. It is set in `/prefs` (UC05). The minimum of 5 keeps the alert before the leave-now message, which goes 2 minutes before the latest departure.
 - **places.saved\_label:** set on a saved place, at most 10 per user (`bot.MaxSavedPlaces`). A trip from or to a saved place points at that row, so `DeletePlace` can refuse while a trip uses it. Deleting only clears the label, since past trips may refer to the row. Editing a location, home's included (`MovePlace`), updates the row, so what points at it follows. The bot first plans the trips still to leave again (`Planner.Replan`), and saves them in the same transaction, with their alerts due again and their jobs run at once. If one cannot be planned, nothing is saved. Trips under way or over get a copy of the old place.
 - **trips.alert\_at:** latest departure minus `users.lead_minutes`, recomputed whenever either changes.
@@ -471,7 +471,7 @@ Notes:
   - **the places**, through `origin_place_id` and `dest_place_id`. Their coordinates come from OneMap or the user's shared location, not Google, so the 30-day limit does not apply.
 
   `core.NewTripPlan` works these out from the chosen run. Rechecks use only these and LTA. Where the full route is shown again (a trip opened from `/trips`, the alert's leg summary), the bot asks Google again from the places and `arrive_by`, 1 request, and shows the run whose route key matches, the one leaving nearest the stored latest departure (`Planner.TripRun`). The trip first shows the stored times and the route key's lines and services, then edits the steps in; if no run matches or Google is down, the first message stands. After the latest departure `/trips` still shows the trip until `arrive_by`, so `TripRun` keeps runs that have left; Google still returns them (checked 19 Dec 2026). A full re-route replaces all of these values.
-- **conversations.data and route options:** the options shown by `/plan` are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
+- **conversations.data and route options:** the options shown for an ad-hoc trip are Google results, held only until the user picks one or leaves the flow, then cleared, so they live for minutes.
 - **api\_tokens:** one row per external API that issues expiring tokens; for now only OneMap, for reverse geocode. A restart reuses a stored token that is still valid instead of fetching a new one.
 
 ## Rechecks and alerts
@@ -548,21 +548,20 @@ The bot uses long polling for the MVP, so it needs no public HTTPS endpoint. Eac
 
 | Command | Use case |
 | --- | --- |
-| `/start` | UC12 Use Menu. Registers a new user, and runs UC08 first if they have no home |
-| `/plan` | UC01 Find Latest Departure, optionally followed by UC02 Set Up Trip Alert. Runs UC08 first if the user has no home |
+| `/start` | UC12 Use Menu, and from there UC01 Find Latest Departure and UC02 Set Up Trip Alert. Registers a new user, and runs UC08 first if they have no home. There is no `/plan`: it could only mean an ad-hoc trip, when the user may want a recurring one |
 | `/trips` | UC09 View Scheduled Trips: a list, then one trip with Cancel trip and Missed it buttons |
 | `/recurring` | UC11 Manage Recurring Trips |
-| `/places` | UC10 Manage Places, and from there UC08 Change Home. `/home` is its older name: it still works but is not in the menu |
+| `/places` | UC10 Manage Places, and from there UC08 Change Home. |
 | `/prefs` | UC05 Set Route Preferences |
 | `/cancel` | Leave the current conversation flow |
 
 ### Conversation state
 
-Multi-step flows such as `/plan` keep their state in the `conversations` table: the flow name, the current step, and data collected so far. When a text message or location arrives, the bot loads the user's conversation and passes the input to that step's handler. A new command replaces the current conversation.
+Multi-step flows such as planning a trip keep their state in the `conversations` table: the flow name, the current step, and data collected so far. When a text message or location arrives, the bot loads the user's conversation and passes the input to that step's handler. A new command replaces the current conversation.
 
 Everything that differs between steps is in one `stepBehaviour` per step (`internal/bot/stepbehaviour.go`): the message it shows, what its buttons do, and what typed text or a location does, if the step takes any. Shared code looks the current step up with `behaviourOf` instead of switching on it. `session.showNextStep` and `session.redoStep` are the only ways to change step, so the stored step always matches the message shown. To add a step, add its constant in `state.go`, a function building its behaviour in its flow's file, and a case in `behaviourOf`.
 
-A conversation untouched for an hour is abandoned. The bot deletes these at start-up and every 10 minutes after (`Bot.RunCleanup`), using `updated_at`, which every save sets. Abandoned `/plan` conversations hold Google results (the route options, safe departures and fallbacks), and these are kept only while the user chooses. The abandoned prompt's buttons then answer "This button has expired". A step in progress during a cleanup run saves the conversation again with a new `updated_at`, so the run cannot cut it short.
+A conversation untouched for an hour is abandoned. The bot deletes these at start-up and every 10 minutes after (`Bot.RunCleanup`), using `updated_at`, which every save sets. Abandoned planning conversations hold Google results (the route options, safe departures and fallbacks), and these are kept only while the user chooses. The abandoned prompt's buttons then answer "This button has expired". A step in progress during a cleanup run saves the conversation again with a new `updated_at`, so the run cannot cut it short.
 
 ### Arrival time picker
 
@@ -746,7 +745,7 @@ Routing moved from OneMap to Google Routes API (`computeRoutes`, `travelMode: TR
 
 | Failure | Behaviour |
 | --- | --- |
-| Google routing down or over quota during `/plan` (the first request fails) | Tell the user to try again later (UC01 extension 7c) |
+| Google routing down or over quota while planning an ad-hoc trip (the first request fails) | Tell the user to try again later (UC01 extension 7c) |
 | A later request of a search fails (from-now or refine) | Keep what the earlier requests found |
 | Google routing down during a full re-route | Keep the stored route and times, mark messages as not live |
 | OneMap search down | Tell the user to try again later, or to share a location |

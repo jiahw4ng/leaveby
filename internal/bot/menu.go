@@ -21,7 +21,7 @@ const (
 	menuTrips         = "trips"         // the submenu to manage trips
 	menuPlaces        = "places"        // /places
 	menuPrefs         = "prefs"         // /prefs
-	menuNewTrip       = "new"           // /plan
+	menuNewTrip       = "new"           // an ad-hoc trip
 	menuNewRecurring  = "new_recurring" // a new recurring trip
 	menuTripList      = "list"          // /trips
 	menuRecurringList = "recurring"     // /recurring

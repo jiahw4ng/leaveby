@@ -30,7 +30,7 @@ const (
 	flowMenu      = "menu"      // /start (UC12)
 	flowHome      = "set_home"  // /start, for a user without a home (UC08)
 	flowPlaces    = "places"    // /places (UC10, UC08)
-	flowPlan      = "plan_trip" // /plan (UC01, UC04, UC02), with UC08 first if there is no home
+	flowPlan      = "plan_trip" // an ad-hoc trip (UC01, UC04, UC02)
 	flowRecurring = "recurring" // /recurring (UC11), with UC08 first if there is no home
 	flowPrefs     = "prefs"     // /prefs (UC05)
 )
@@ -98,7 +98,7 @@ type placeData struct {
 // the chooser.
 func (p placeData) forTrip() bool { return p.For == placeStart || p.For == placeDest }
 
-// planData is what /plan has collected so far.
+// planData is what the trip flows have collected so far.
 type planData struct {
 	From *core.Place `json:"from,omitempty"` // see session.from
 	To   *core.Place `json:"to,omitempty"`

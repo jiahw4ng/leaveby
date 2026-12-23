@@ -11,18 +11,18 @@
 - A user with no home must set a home first. then they get the menu.
 - Text: "What would you like to do?", then a glance: each trip under way ("On the way from Home to NUS, arrive by 09:00") and the soonest upcoming trip ("Next: NUS → Home, leave by 08:22 🔁 (Mon, Tues, Wed, Thu, Fri)"), or "No more upcoming trips scheduled".
 - Top level buttons: Plan a new trip, Manage trips, Manage places, Change preferences. The first two edit the message into a submenu with ⬅ Back:
-  - Plan a new trip → New ad-hoc trip (same behaviour as existing /plan) and New recurring trip (section 5)
+  - Plan a new trip → New ad-hoc trip (same behaviour as the old /plan) and New recurring trip (section 5)
   - Manage trips → Manage ad-hoc trips and Manage recurring trips
 - Manage places and Change preferences go straight into their flows (section 6 and /prefs respectively).
 - A button starts its flow the way the command does, in the same message (a tap edits, as elsewhere). The menu's buttons are live only while it is the current prompt; typing a command still works.
-- Slash commands stay as shortcuts: /plan, /recurring, /trips, /places (replaces /home, which becomes an alias), /prefs, /cancel. The /help and welcome texts point to /start.
+- Slash commands stay as shortcuts, except /plan, which is removed as it could only start an ad-hoc trip: /recurring, /trips, /places (replaces /home, which is removed), /prefs, /cancel. The /help and welcome texts point to /start.
 
 ## 3. Manage trips
 - Ad-hoc: a list of upcoming trips that aren't recurring, numbered in the message ("1️⃣ Mon 5 Jan, 09:00 · leave by 08:22", then "Start: Home" and "Dest: NUS" on their own lines) with numbered buttons, since Telegram cuts long button text in the middle. When tapped, shows the current /trips view (stored times, then the legs edited in) with ❌ Cancel and ⬅ Back. /trips opens this list.
 - Recurring: the series, numbered in the message ("1️⃣ Mon, Wed, Fri 09:00", then the same Start and Dest lines) with numbered buttons. When tapped, shows its details and its next trip, with 🗑 Delete (asks Yes/No, removes entire scheduled series) and ⬅ Back.
 - At most 5 recurring series per user; at the cap, "Plan recurring trip" must says so.
 
-## 4. Choosing a start and destination (shared by /plan and /recurring)
+## 4. Choosing a start and destination (shared by ad-hoc and recurring trips)
 - Both flows ask for the start first, then the destination. This replaces /plan's "destination first, home as start, Start somewhere else" step.
 - The wording:
   - Start: "What is your starting location?" | Destination: "What is your destination?"
@@ -45,7 +45,7 @@
     - Cannot store routes since Google's terms of service forbid storing them. The bot must plan each trip on the day it is due, and if it fails, send a message and try again the next day.
 - Flow: start and destination (section 4), then hour and minute pickers (no day step), then day toggles Mon–Sun (✅) with "Select all", "Clear all" and "Done" (refused with no day on), then a confirm summary with Yes/No.
 - A river job, `PlanRecurring`, runs at arrival time minus (2 h + lead time) on each selected day. It plans with `Planner.Plan`, takes the route that leaves latest, schedules an ordinary trip linked to the series, then adds a new job for the next selected day. On no route, Google down (after a few minutes of retries) or the 10-trip cap, it sends "I couldn't plan your recurring trip" and the series continues. If only a route outside the user's preferences arrives on time, it is used and the user is told.
-- A new series starts with the first arrival whose planning time is still ahead. If today's is too soon, the confirm summary points to /plan for it.
+- A new series starts with the first arrival whose planning time is still ahead. If today's is too soon, the confirm summary points to /start to plan it as an ad-hoc trip.
 
 ## 6. Manage places
 - Shows a button for home and each saved place, and ➕ Add place. Tapping a place shows its label and full address, with ✏️ Edit label, 📍 Edit location, 🗑 Delete and ⬅ Back. Home has only 📍 Edit location (the existing UC08 flow) and ⬅ Back.
@@ -93,7 +93,7 @@ Before the chooser, which lists saved places and reuses the label prompt.
 - [x] Store and MemStore: `SavedPlaces`, `SavePlace` (at most 10) and `DeletePlace` (refused while a trip uses the place)
 - [x] `ScheduleTrip`: point at the saved place's row, and refuse the same start and destination
 - [x] Bot: `place_label` step, with `uniseg` counting characters
-- [x] Bot: /places with Add place and a page per place (Edit label, Edit location, Delete), and /home as an alias
+- [x] Bot: /places with Add place and a page per place (Edit label, Edit location, Delete). /home was an alias at first, and is now removed
 - [x] Tests: labels (too long, empty, duplicate, emoji), adding, deleting, deleting a place in use
 - [x] Docs: UC08, a new use case for managing places, data model
 

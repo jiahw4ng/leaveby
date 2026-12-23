@@ -89,11 +89,11 @@ func TestRecurring_Add(t *testing.T) {
 	assert.True(t, time.Date(2026, 12, 21, 9, 0, 0, 0, h.clock.Now().Location()).Equal(all[0].Next))
 }
 
-// An arrival today too close to plan ahead is left to /plan.
+// An arrival today too close to plan ahead is left to an ad-hoc trip.
 func TestRecurring_FirstTripIsPlannedAhead(t *testing.T) {
 	for _, tt := range []struct{ hour, want string }{
-		{"12", "The first trip is tomorrow (Thu 17 Dec). For the one today (Wed 16 Dec), use /plan."}, // to plan at 09:45
-		{"13", "The first trip is today (Wed 16 Dec)."},                                               // at 10:45
+		{"12", "The first trip is tomorrow (Thu 17 Dec). For the one today (Wed 16 Dec), plan an ad-hoc trip with /start."}, // to plan at 09:45
+		{"13", "The first trip is today (Wed 16 Dec)."},                                                                     // at 10:45
 	} {
 		h := newHarness(t)
 		h.setHome()

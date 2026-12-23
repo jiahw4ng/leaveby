@@ -43,10 +43,10 @@ func TestChooser_SavedPlaces(t *testing.T) {
 	work := h.save("Work", oasis)
 	h.save("Gym", tampines[0])
 
-	h.command("plan")
+	h.startPlan()
 	sent := h.sender.count()
 	require.Equal(t, askStart, h.last())
-	require.Equal(t, []string{"🏠 Home", "📍 Work", "📍 Gym", "Other location"}, h.labels())
+	require.Equal(t, []string{"🏠 Home", "📍 Work", "📍 Gym", "Other location", "⬅ Back"}, h.labels())
 	h.tap("📍 Work")
 	require.Equal(t, "<b>Start:</b> OASIS LRT STATION (PE6)\n(Work)\n\n"+askDest, h.last())
 	require.Equal(t, []string{"🏠 Home", "📍 Gym", "Other location"}, h.labels(), "without the start")
@@ -62,7 +62,7 @@ func TestChooser_SavedPlaces(t *testing.T) {
 func TestChooser_OtherLocationAndBack(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	h.command("plan")
+	h.startPlan()
 	h.tap("Other location")
 	require.Equal(t, "Enter a place name, postal code or address, or share a location.", h.last())
 	require.Equal(t, []string{"‹ Back"}, h.labels())
@@ -101,7 +101,7 @@ func TestChooser_SaveTheLocation(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	h.save("Gym", tampines[0])
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	h.tap("Yes")
@@ -122,7 +122,7 @@ func TestChooser_SaveTheLocation(t *testing.T) {
 	assert.Equal(t, saved[1].ID, h.conversation().Plan.To.SavedID)
 
 	// As a start, it leads to the destination.
-	h.command("plan")
+	h.startPlan()
 	h.text("tampines")
 	h.tap("2")
 	h.tap("Yes")
@@ -138,7 +138,7 @@ func TestChooser_SimilarToASavedPlace(t *testing.T) {
 		h := newHarness(t)
 		h.setHome()
 		work := h.save("Work", oasis)
-		h.command("plan")
+		h.startPlan()
 		h.tap("🏠 Home")
 		h.location(near)
 		h.tap("Yes")
@@ -162,7 +162,7 @@ func TestChooser_SimilarToASavedPlace(t *testing.T) {
 	})
 	t.Run("home", func(t *testing.T) {
 		h, _ := setUp(t)
-		h.command("plan")
+		h.startPlan()
 		h.text("bartley mrt")
 		h.tap("Yes")
 		requireContains(t, h.last(), "similar to your existing saved place <b>Home</b>")
@@ -180,7 +180,7 @@ func TestChooser_SaveNotOfferedWhenFull(t *testing.T) {
 		}
 	}
 	fill(bot.MaxSavedPlaces - 1)
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	h.tap("Yes")
@@ -190,7 +190,7 @@ func TestChooser_SaveNotOfferedWhenFull(t *testing.T) {
 	requireContains(t, h.sender.texts()[h.sender.count()-2], "You already have 10 saved places")
 	requireContains(t, h.last(), "When do you need to arrive")
 
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.text("oasis lrt")
 	h.tap("Yes")
@@ -201,12 +201,12 @@ func TestChooser_SavedPlaceRemoved(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
 	id := h.save("Work", oasis)
-	h.command("plan")
+	h.startPlan()
 	_, err := h.store.DeletePlace(context.Background(), userID, id, h.clock.Now())
 	require.NoError(t, err)
 	h.tap("📍 Work")
 	require.Equal(t, placeGone+"\n\n"+askStart, h.last())
-	require.Equal(t, []string{"🏠 Home", "Other location"}, h.labels())
+	require.Equal(t, []string{"🏠 Home", "Other location", "⬅ Back"}, h.labels())
 
 	h.tapOn(h.sender.count(), "sp:x")
 	require.Equal(t, "This button has expired.", h.notice)
@@ -224,7 +224,7 @@ func TestChooser_SameStartAndDestination(t *testing.T) {
 	requireContains(t, h.last(), sameEnds+"\n\nWhat is your new destination, instead of <b>OASIS LRT STATION (PE6)</b>?")
 	require.Len(t, h.router.Calls(), calls, "refused before searching")
 
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.tapOn(h.sender.count(), "sp:0") // forged: home is left out
 	requireContains(t, h.last(), sameEnds+"\n\n"+startHome+askDest)

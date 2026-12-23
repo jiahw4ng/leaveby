@@ -97,7 +97,7 @@ func TestMenu_Preferences(t *testing.T) {
 func TestMenu_CommandsHaveNoBack(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
-	for _, command := range []string{"plan", "places", "recurring", "trips"} {
+	for _, command := range []string{"places", "recurring", "trips"} {
 		h.openMenu("🗓 Manage trips", "Manage recurring trips")
 		h.command(command)
 		require.NotContains(t, h.labels(), "⬅ Back", command)

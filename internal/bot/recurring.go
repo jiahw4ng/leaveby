@@ -11,8 +11,8 @@ import (
 )
 
 // /recurring (UC11) lists the trips that repeat every week, to look at,
-// delete or add to. A new one asks for the start and destination as /plan
-// does (chooser.go), then the hour and minute (timepicker.go), then the days.
+// delete or add to. A new one asks for the start and destination as an
+// ad-hoc trip does (chooser.go), then the hour and minute (timepicker.go), then the days.
 // Its route is not picked: the PlanRecurring job plans each day's trip a few
 // hours ahead.
 
@@ -169,7 +169,7 @@ func (s *session) recurringDeleteButton(ctx context.Context, key, _ string) (boo
 }
 
 // addRecurring starts a new recurring trip, unless the user has as many as
-// allowed. A user without a home sets one first, as in /plan.
+// allowed. A user without a home sets one first.
 func (s *session) addRecurring(ctx context.Context) error {
 	all, err := s.b.Store.RecurringTrips(ctx, s.user.TelegramID)
 	if err != nil {
@@ -227,7 +227,7 @@ func (s *session) daysButton(ctx context.Context, key, value string) (bool, erro
 
 // newRecurring is the recurring trip being added. Its first trip is the first
 // whose time to be planned is still ahead: one to arrive sooner is better
-// planned with /plan, where the user can see whether it can be made.
+// planned as an ad-hoc trip, where the user can see whether it can be made.
 func (s *session) newRecurring() RecurringTrip {
 	p, d := s.conv.Plan, s.conv.Recurring
 	w := core.Weekly{Days: d.Days, Minute: p.Hour*minsPerHour + d.Minute}

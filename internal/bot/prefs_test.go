@@ -161,5 +161,5 @@ func TestCommands_IncludePrefs(t *testing.T) {
 	}
 	require.Contains(t, names, "prefs")
 	require.Contains(t, names, "places")
-	require.NotContains(t, names, "home", "it still works, but /places replaces it")
+	require.NotContains(t, names, "home")
 }

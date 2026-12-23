@@ -45,14 +45,6 @@ func TestPlaces_NewUser(t *testing.T) {
 	requireContains(t, h.last(), "Home set to <b>BARTLEY MRT STATION (CC12)</b>.\n\n🏠 <b>Home</b>")
 }
 
-func TestPlaces_HomeCommandIsAnAlias(t *testing.T) {
-	h := newHarness(t)
-	h.setHome()
-	h.command("home")
-	require.Equal(t, placesList, h.last())
-	require.Equal(t, []string{"🏠 Home", "➕ Add place"}, h.labels())
-}
-
 func TestPlaces_Home(t *testing.T) {
 	h := newHarness(t)
 	h.setHome()
@@ -157,7 +149,7 @@ func workTrip(t *testing.T) (*harness, int64) {
 	h := newHarness(t)
 	h.setHome()
 	h.save("Work", oasis)
-	h.command("plan")
+	h.startPlan()
 	h.tap("🏠 Home")
 	h.tap("📍 Work")
 	for _, label := range []string{"Today", "13", "13:00", "1", "🔔 Set alert", "Yes"} {
