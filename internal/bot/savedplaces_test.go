@@ -147,22 +147,51 @@ func TestPlaces_EditLabel(t *testing.T) {
 	require.Equal(t, []string{"🏠 Set home", "📍 Gym", "📍 Work", "➕ Add place"}, h.labels())
 }
 
-func TestPlaces_EditLocation(t *testing.T) {
-	ctx := context.Background()
+const workWarning = "⚠️ Any trip from or to <b>Work</b> that you haven't left for yet will use the new location too. " +
+	"I'll plan it again, so its route and leave time may change."
+
+// workTrip is a harness with home at Bartley, Work saved at Oasis and a trip
+// between them for 13:00, by bus 158 and the NE line.
+func workTrip(t *testing.T) (*harness, int64) {
+	t.Helper()
 	h := newHarness(t)
 	h.setHome()
-	tr := h.scheduleTrip()
-	h.addPlace()
-	h.text("Work")
-	work := h.savedPlaces()[0]
-	tr.To = work.Place
-	id, err := h.store.ScheduleTrip(ctx, userID, tr)
-	require.NoError(t, err)
-
+	h.save("Work", oasis)
+	h.command("plan")
+	h.tap("🏠 Home")
 	h.tap("📍 Work")
+	for _, label := range []string{"Today", "13", "13:00", "1", "🔔 Set alert", "Yes"} {
+		h.tap(label)
+	}
+	tr, ok := h.trip()
+	require.True(t, ok)
+	h.router.Reset()
+	return h, tr.ID
+}
+
+func (h *harness) editLocation(place string) {
+	h.t.Helper()
+	h.command("places")
+	h.tap(place)
 	h.tap("📍 Edit location")
-	requireContains(t, h.last(), "What is the new location of <b>Work</b>?")
-	h.text("bartley mrt")
+}
+
+func (h *harness) tripByID(id int64) bot.Trip {
+	h.t.Helper()
+	got, ok, err := h.store.Trip(context.Background(), userID, id)
+	require.NoError(h.t, err)
+	require.True(h.t, ok)
+	return got
+}
+
+func TestPlaces_EditLocationMovesTrips(t *testing.T) {
+	h, id := workTrip(t)
+	work := h.savedPlaces()[0]
+	before := h.tripByID(id)
+
+	h.editLocation("📍 Work")
+	requireContains(t, h.last(), "What is the new location of <b>Work</b>?", workWarning)
+	h.text("oasis lrt")
 	requireContains(t, h.last(), "Change the location of <b>Work</b> to this place?")
 	h.tap("No")
 	requireContains(t, h.last(), "Send another place name")
@@ -170,19 +199,87 @@ func TestPlaces_EditLocation(t *testing.T) {
 
 	h.text("tampines") // still the same edit
 	h.tap("1")
-	require.Equal(t, "Changed the location of <b>Work</b>. Trips already scheduled keep the old one.\n\n"+
+	require.Equal(t, "Changed the location of <b>Work</b>. I planned this trip again:\n\n"+
+		"<b>TAMPINES MALL</b> by 13:00 today (Wed 16 Dec)\nLeave by <b>12:17</b> · 🚌 158 › 🟣 NE\n\n"+
 		"📍 <b>Work</b>\n\n<b>TAMPINES MALL</b>\n4 TAMPINES CENTRAL 5 SINGAPORE 529510", h.last())
+	require.Equal(t, []string{"✏️ Edit label", "📍 Edit location", "🗑 Delete", "⬅ Back"}, h.labels())
+	assert.Equal(t, bartley.LatLng, h.router.Calls()[0].From)
+	assert.Equal(t, tampines[0].LatLng, h.router.Calls()[0].To)
+
 	moved := h.savedPlaces()
 	require.Len(t, moved, 1)
 	assert.Equal(t, work.ID, moved[0].ID)
 	assert.Equal(t, tampines[0].LatLng, moved[0].Place.LatLng)
+	got := h.tripByID(id)
+	assert.Equal(t, moved[0].Place, got.To)
+	assert.Equal(t, before.Plan.RouteKey, got.Plan.RouteKey, "the same route, planned again")
+	assert.True(t, before.Plan.LatestDeparture.Equal(got.Plan.LatestDeparture))
+	assert.True(t, before.Plan.SafeDeparture.Equal(got.Plan.SafeDeparture))
+	assert.True(t, before.AlertAt.Equal(got.AlertAt))
 
-	got, ok, err := h.store.Trip(ctx, userID, id)
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, oasis, got.To, "planned to the old location")
 	h.tap("🗑 Delete")
-	require.Empty(t, h.savedPlaces(), "no trip uses it now")
+	requireContains(t, h.last(), "<b>Work</b> is used by your trip", "TAMPINES MALL")
+}
+
+func TestPlaces_EditHomeMovesTrips(t *testing.T) {
+	h, id := workTrip(t)
+	h.router.Routes = h.router.Routes[1:] // the trip's route is gone: bus 146 is left
+	h.editLocation("🏠 Home")
+	requireContains(t, h.last(), "⚠️ Any trip from or to <b>Home</b>")
+	h.text("tampines")
+	h.tap("1")
+	h.tap("Yes")
+	requireContains(t, h.last(), "Changed the location of <b>Home</b>. I planned this trip again:",
+		"<b>OASIS LRT STATION (PE6)</b> by 13:00 today (Wed 16 Dec)\nLeave by <b>12:10</b> · 🚌 146")
+	require.Equal(t, tampines[0], *h.user().Home)
+	got := h.tripByID(id)
+	assert.Equal(t, tampines[0], got.From)
+	assert.True(t, at(t, "12:10").Equal(got.Plan.LatestDeparture))
+	assert.True(t, at(t, "11:55").Equal(got.AlertAt))
+}
+
+func TestPlaces_EditLocationRefused(t *testing.T) {
+	for name, tt := range map[string]struct {
+		setUp func(*harness)
+		query string
+		want  string
+	}{
+		"no route on time": {
+			setUp: func(h *harness) { h.router.Routes = nil }, query: "tampines",
+			want: "I didn't change <b>Work</b>: with that location, your trip to <b>OASIS LRT STATION (PE6)</b> by 13:00 today (Wed 16 Dec) would no longer work.",
+		},
+		"the other end of the trip": {
+			setUp: func(*harness) {}, query: "bartley mrt",
+			want: "I didn't change <b>Work</b>: with that location, your trip to <b>OASIS LRT STATION (PE6)</b>",
+		},
+		"routing down": {
+			setUp: func(h *harness) { h.router.FailAll() }, query: "tampines",
+			want: "I didn't change <b>Work</b>, because I couldn't plan your trips again right now.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, id := workTrip(t)
+			trip, saved := h.tripByID(id), h.savedPlaces()
+			tt.setUp(h)
+			h.editLocation("📍 Work")
+			h.text(tt.query)
+			h.tap(map[bool]string{true: "1", false: "Yes"}[tt.query == "tampines"])
+			requireContains(t, h.last(), tt.want, "📍 <b>Work</b>\n\n<b>OASIS LRT STATION (PE6)</b>")
+			require.Equal(t, saved, h.savedPlaces())
+			require.Equal(t, trip, h.tripByID(id))
+		})
+	}
+}
+
+func TestPlaces_EditLocationKeepsATripUnderWay(t *testing.T) {
+	h, id := workTrip(t)
+	h.clock.Set(at(t, "12:30"))
+	h.editLocation("📍 Work")
+	h.text("tampines")
+	h.tap("1")
+	requireContains(t, h.last(), "Changed the location of <b>Work</b>.\n\n📍 <b>Work</b>")
+	require.Empty(t, h.router.Calls())
+	require.Equal(t, oasis, h.tripByID(id).To)
 }
 
 // A place deleted elsewhere while it is open or being edited.

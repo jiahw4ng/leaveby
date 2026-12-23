@@ -165,10 +165,16 @@ type Store interface {
 	// RenamePlace changes the label of the user's saved place placeID, or
 	// returns ErrLabelTaken. ok is false if the place is gone.
 	RenamePlace(ctx context.Context, telegramID, placeID int64, label string) (ok bool, err error)
-	// MovePlace makes the user's saved place placeID the place p, keeping its
-	// ID and label. Trips already scheduled from or to it stay as they were
-	// planned, and no longer use it. ok is false if the place is gone.
-	MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place) (ok bool, err error)
+	// TripsUsingPlace returns the user's trips that are scheduled or under way
+	// at now and start or end at the saved place placeID, or at home if it is
+	// 0, the soonest first.
+	TripsUsingPlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error)
+	// MovePlace makes the user's saved place placeID, or home if it is 0, the
+	// place p, keeping its ID and label. replanned are the trips that follow
+	// it, with their new plans: their alerts are due again. Any other trip
+	// from or to the place, such as one under way, keeps it as it was. ok is
+	// false, and nothing changes, if the place is gone.
+	MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place, replanned []Trip) (ok bool, err error)
 	// DeletePlace deletes the user's saved place placeID, unless trips that
 	// are scheduled or under way at now start or end there: it returns those,
 	// the soonest first, and keeps the place. A place already gone, or not

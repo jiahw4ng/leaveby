@@ -76,39 +76,116 @@ func (s *Store) RenamePlace(ctx context.Context, telegramID, placeID int64, labe
 	return n > 0, nil
 }
 
-// MovePlace changes where a saved place is (see bot.Store).
-func (s *Store) MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place) (bool, error) {
-	var n int64
-	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
-		if err := q.DetachTrips(ctx, storedb.DetachTripsParams{PlaceID: placeID, UserID: userID}); err != nil {
+// TripsUsingPlace returns the user's trips from or to a place (see bot.Store).
+func (s *Store) TripsUsingPlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
+	if placeID == 0 {
+		u, err := s.q.GetUser(ctx, telegramID)
+		if err != nil {
+			return nil, fmt.Errorf("store: load user %d: %w", telegramID, err)
+		}
+		if u.HomePlaceID == nil {
+			return nil, nil
+		}
+		placeID = *u.HomePlaceID
+	}
+	return tripsUsingPlace(ctx, s.q, telegramID, placeID, now)
+}
+
+func tripsUsingPlace(ctx context.Context, q *storedb.Queries, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
+	rows, err := q.ListTripsUsingPlace(ctx, storedb.ListTripsUsingPlaceParams{TelegramUserID: telegramID, PlaceID: placeID, Now: now})
+	if err != nil {
+		return nil, fmt.Errorf("store: load trips using place %d: %w", placeID, err)
+	}
+	return lo.Map(rows, func(r storedb.ListTripsUsingPlaceRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) }), nil
+}
+
+// MovePlace changes where home or a saved place is (see bot.Store).
+func (s *Store) MovePlace(ctx context.Context, telegramID, placeID int64, p core.Place, replanned []bot.Trip) (bool, error) {
+	var ok bool
+	err := s.inTx(ctx, func(tx pgx.Tx, q *storedb.Queries) error {
+		u, err := lockedUser(ctx, q, telegramID)
+		if err != nil {
 			return err
 		}
-		var err error
-		n, err = q.MovePlace(ctx, storedb.MovePlaceParams{
-			ID: placeID, UserID: userID,
-			Label: str(p.Name), Lat: p.LatLng.Lat, Lng: p.LatLng.Lng, Address: str(p.Address), PostalCode: str(p.PostalCode),
-		})
+		if placeID == 0 {
+			if u.HomePlaceID == nil {
+				return nil
+			}
+			placeID = *u.HomePlaceID
+		}
+		ok, err = s.movePlace(ctx, tx, q, u.ID, placeID, p, replanned)
 		return err
 	})
 	if err != nil {
 		return false, fmt.Errorf("store: move place %d: %w", placeID, err)
 	}
-	return n > 0, nil
+	return ok, nil
+}
+
+// movePlace moves the row placeID and saves the trips replanned for it. Any
+// other trip that uses the row keeps the place as it was, in a row of its own.
+func (s *Store) movePlace(ctx context.Context, tx pgx.Tx, q *storedb.Queries, userID, placeID int64, p core.Place, replanned []bot.Trip) (bool, error) {
+	kept := []int64{} // not nil, which would be NULL
+	for _, t := range replanned {
+		n, err := q.ReplanTrip(ctx, storedb.ReplanTripParams{
+			ID:              t.ID,
+			UserID:          userID,
+			PlaceID:         placeID,
+			RouteKey:        t.Plan.RouteKey,
+			LatestDeparture: t.Plan.LatestDeparture,
+			SafeDeparture:   timePtr(t.Plan.SafeDeparture),
+			FirstBoardAt:    t.Plan.FirstBoardAt,
+			BoardDeadline:   timePtr(t.Plan.BoardDeadline),
+			RailStations:    append([]string{}, t.Plan.RailStations...), // the column is NOT NULL
+			AlertAt:         t.AlertAt,
+		})
+		if err != nil {
+			return false, err
+		}
+		if n == 0 {
+			continue // cancelled or over since it was planned
+		}
+		kept = append(kept, t.ID)
+		moved := storedb.MoveAlertsRow{ID: t.ID, LatestDeparture: t.Plan.LatestDeparture, AlertAt: t.AlertAt}
+		if err := s.wakeJob(ctx, tx, moved); err != nil {
+			return false, err
+		}
+	}
+	if err := q.DetachTrips(ctx, storedb.DetachTripsParams{PlaceID: placeID, UserID: userID, Kept: kept}); err != nil {
+		return false, err
+	}
+	n, err := q.MovePlace(ctx, storedb.MovePlaceParams{
+		ID: placeID, UserID: userID,
+		Label: str(p.Name), Lat: p.LatLng.Lat, Lng: p.LatLng.Lng, Address: str(p.Address), PostalCode: str(p.PostalCode),
+	})
+	return n > 0, err
 }
 
 // inUserTx runs f in a transaction with the user's row locked, so what f
 // checks about their trips and places still holds when it writes.
 func (s *Store) inUserTx(ctx context.Context, telegramID int64, f func(q *storedb.Queries, userID int64) error) error {
 	return s.inTx(ctx, func(_ pgx.Tx, q *storedb.Queries) error {
-		u, err := q.GetUser(ctx, telegramID)
+		u, err := lockedUser(ctx, q, telegramID)
 		if err != nil {
-			return fmt.Errorf("user %d: %w", telegramID, err)
-		}
-		if err := q.LockUser(ctx, u.ID); err != nil {
 			return err
 		}
 		return f(q, u.ID)
 	})
+}
+
+// lockedUser locks the user's row, then reads it.
+func lockedUser(ctx context.Context, q *storedb.Queries, telegramID int64) (storedb.GetUserRow, error) {
+	u, err := q.GetUser(ctx, telegramID)
+	if err == nil {
+		err = q.LockUser(ctx, u.ID)
+	}
+	if err == nil {
+		u, err = q.GetUser(ctx, telegramID) // it may have changed before the lock
+	}
+	if err != nil {
+		return u, fmt.Errorf("user %d: %w", telegramID, err)
+	}
+	return u, nil
 }
 
 // DeletePlace deletes the user's saved place, or returns the trips that keep
@@ -117,13 +194,9 @@ func (s *Store) inUserTx(ctx context.Context, telegramID int64, f func(q *stored
 func (s *Store) DeletePlace(ctx context.Context, telegramID, placeID int64, now time.Time) ([]bot.Trip, error) {
 	var inUse []bot.Trip
 	err := s.inUserTx(ctx, telegramID, func(q *storedb.Queries, userID int64) error {
-		rows, err := q.ListTripsUsingPlace(ctx, storedb.ListTripsUsingPlaceParams{TelegramUserID: telegramID, PlaceID: placeID, Now: now})
-		if err != nil {
+		var err error
+		if inUse, err = tripsUsingPlace(ctx, q, telegramID, placeID, now); err != nil || len(inUse) > 0 {
 			return err
-		}
-		if len(rows) > 0 {
-			inUse = lo.Map(rows, func(r storedb.ListTripsUsingPlaceRow, _ int) bot.Trip { return trip(storedb.GetTripRow(r)) })
-			return nil
 		}
 		return q.UnsavePlace(ctx, storedb.UnsavePlaceParams{ID: placeID, UserID: userID})
 	})

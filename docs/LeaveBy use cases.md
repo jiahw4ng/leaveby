@@ -23,7 +23,6 @@ Ten use cases cover LeaveBy (LB): finding the latest departure, setting and rece
 - UC03: the "I'm on my way", "Cancel trip" and "Missed it" buttons (\*f-\*h).
 - UC05: the warning when new preferences leave a scheduled trip without an on-time route (4a).
 - UC06: all of it, as a future idea.
-- UC08: recalculating a scheduled trip that starts from home when home changes (6a).
 - UC09: the "Missed it" button (4b).
 
 ## UC01 Find latest departure
@@ -538,7 +537,7 @@ flowchart TD
 **MSS:**
 
 1. User chooses to change home, from their places (UC10).
-2. LB shows the current home and requests the new home location, suggesting a Telegram location share for accuracy.
+2. LB shows the current home and requests the new home location, suggesting a Telegram location share for accuracy. It warns that trips from or to home that are still to leave will change too.
 3. LB performs UC07 Resolve Place.
 4. LB asks whether to replace the current home with the new place.
 5. User confirms.
@@ -555,8 +554,15 @@ Use case ends.
 - 5a. User declines.
   - 5a1. LB keeps the current home.
   - Use case ends.
-- 6a. User has a scheduled trip that starts from home.
-  - 6a1. LB recalculates the trip's latest departure from the new home, keeping the trip's route if it is still available, otherwise taking the route that leaves latest.
+- 6a. User has trips from or to home whose latest departures have not passed.
+  - 6a1. LB plans each trip again with the new home, keeping its route if it still arrives on time, otherwise taking the route that leaves latest. Its alert is due again, for the new times.
+  - 6a2. LB saves the home and the trips together, and lists the trips with their new leave times.
+  - Use case ends.
+- 6a1a. A trip has no route on time from or to the new home, or would start and end at the same place.
+  - 6a1a1. LB keeps the current home and every trip as they were, names the trip, and suggests cancelling it or picking another location.
+  - Use case ends.
+- 6a1b. The routing service is unavailable.
+  - 6a1b1. LB keeps the current home and every trip as they were, and asks the User to try again later.
   - Use case ends.
 - \*a. At any time, User chooses to cancel.
   - \*a1. LB keeps the current home, if any.
@@ -571,10 +577,11 @@ flowchart TD
     H -->|yes| RQ2[LB shows current home, requests new location] --> RP2[[UC07 Resolve Place]]
     RP2 --> CF{User confirms replacing home?}
     CF -->|no| E(((End)))
-    CF -->|yes| SV[LB saves the place as home]
-    SV --> T{Scheduled trip starts from home?}
-    T -->|no| E
-    T -->|yes| RC[LB recalculates the trip's latest departure] --> E
+    CF -->|yes| T{Trips from or to home still to leave?}
+    T -->|no| SV[LB saves the place as home] --> E
+    T -->|yes| RC{LB plans them all again. Do they all work?}
+    RC -->|yes| SV
+    RC -->|no| KP[LB keeps the current home and says why] --> E
 ```
 
 ## UC09 View scheduled trips
@@ -631,7 +638,7 @@ Use case ends.
 
 **Preconditions:** None.
 
-**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted. Editing a place never changes trips already scheduled.
+**Guarantees:** A User has at most 10 saved places besides home, each with its own label. A place that a scheduled trip, or one under way, starts or ends at is never deleted. When a place moves, the trips from or to it that are still to leave move with it, or nothing changes.
 
 **MSS:**
 
@@ -659,8 +666,9 @@ Use case ends.
   - 3b1a1. LB says so and suggests deleting one.
   - Use case resumes from step 2.
 - 5a. User chooses to edit the location.
-  - 5a1. LB performs UC07 Resolve Place.
-  - 5a2. LB saves the new location under the same label, and says that trips already scheduled keep the old one.
+  - 5a1. LB warns that trips from or to the place that are still to leave will change too.
+  - 5a2. LB performs UC07 Resolve Place.
+  - 5a3. LB saves the new location under the same label, planning those trips again as in UC08 6a.
   - Use case resumes from step 4.
 - 5b. User chooses to delete the place.
   - 5b1. LB deletes it.

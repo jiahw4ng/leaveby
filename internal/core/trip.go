@@ -75,6 +75,30 @@ func (pl Planner) TripRun(ctx context.Context, from, to LatLng, arriveBy time.Ti
 	return lo.MinBy(runs, func(a, b Itinerary) bool { return off(a) < off(b) }), true, nil
 }
 
+// Replan plans a saved trip again, after its start or destination moved: by
+// the route routeKey if it still arrives on time, or else by the one that
+// leaves latest. Filters are relaxed as Plan does, since the user wants the
+// trip kept. A safe departure that could not be checked is left out.
+//
+// ok is false if nothing still to leave arrives on time. err is
+// ErrArrivalPassed, ErrBeyondHorizon or ErrRoutingUnavailable, as for Plan.
+func (pl Planner) Replan(ctx context.Context, from, to LatLng, arriveBy time.Time, routeKey string, p Prefs) (plan TripPlan, ok bool, err error) {
+	res, err := pl.Plan(ctx, from, to, arriveBy, p)
+	if err != nil || res.Kind == PlanNoRoute {
+		return TripPlan{}, false, err
+	}
+	it, ok := chosenOrLatest(res.Search.Routes, routeKey)
+	if !ok || !it.Start.After(pl.Clock.Now()) {
+		return TripPlan{}, false, nil
+	}
+	key := RouteKey(it)
+	var safeAt time.Time
+	if safe, ok, err := pl.SafeDeparture(ctx, res.Search, key, from, to, res.Prefs); err == nil && ok {
+		safeAt = safe.Start
+	}
+	return NewTripPlan(it, key, arriveBy, safeAt), true, nil
+}
+
 // boardDeadline is the planned boarding of the first bus plus the slack after
 // it: the wait at the next boarding (its start, less the bus's arrival and
 // any walk between), or, if the bus is the last ride, the time to spare

@@ -564,6 +564,49 @@ func (q *Queries) MoveAlerts(ctx context.Context, arg MoveAlertsParams) ([]MoveA
 	return items, nil
 }
 
+const replanTrip = `-- name: ReplanTrip :execrows
+UPDATE trips
+SET route_key = $1, latest_departure = $2, safe_departure = $3, first_board_at = $4,
+    board_deadline = $5, rail_stations = $6, alert_at = $7,
+    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL
+WHERE id = $8 AND user_id = $9 AND status = 'scheduled'
+  AND (origin_place_id = $10::bigint OR dest_place_id = $10::bigint)
+`
+
+type ReplanTripParams struct {
+	RouteKey        string
+	LatestDeparture time.Time
+	SafeDeparture   *time.Time
+	FirstBoardAt    time.Time
+	BoardDeadline   *time.Time
+	RailStations    []string
+	AlertAt         time.Time
+	ID              int64
+	UserID          int64
+	PlaceID         int64
+}
+
+// ReplanTrip saves a new plan for a scheduled trip whose start or destination
+// moved. Messages already sent were about the old plan, so they are due again.
+func (q *Queries) ReplanTrip(ctx context.Context, arg ReplanTripParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replanTrip,
+		arg.RouteKey,
+		arg.LatestDeparture,
+		arg.SafeDeparture,
+		arg.FirstBoardAt,
+		arg.BoardDeadline,
+		arg.RailStations,
+		arg.AlertAt,
+		arg.ID,
+		arg.UserID,
+		arg.PlaceID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateTripPlan = `-- name: UpdateTripPlan :exec
 UPDATE trips
 SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at = $5,

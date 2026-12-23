@@ -41,6 +41,7 @@ const (
 	textSameEnds    = "Your trip can't start and end at the same place. Pick another."
 
 	textTimePassed    = "That time has passed. Pick a later one."
+	textReplanning    = "Planning your trips again…"
 	textSearching     = "Searching for routes…"
 	textRoutingDown   = "I couldn't reach the routing service. Please try again later."
 	textNoRoutesShown = "OK. Use /plan to try another time or place."
@@ -90,7 +91,7 @@ func askHomeText(home *core.Place) string {
 		return "Where is home? Send a postal code, address or place name, or " + shareLocation + " for the most accurate start."
 	}
 	return "Your home is <b>" + placeName(*home) + "</b>.\n\n" +
-		"Send your new home: a postal code, address or place name, or " + shareLocation + "."
+		"Send your new home: a postal code, address or place name, or " + shareLocation + ".\n\n" + moveWarning(homeLabel)
 }
 
 // startText and tripEndsText show what has been picked so far, above the next
@@ -210,11 +211,39 @@ func under(note, text string) string {
 }
 
 func askMoveText(label string) string {
-	return "What is the new location of <b>" + esc(label) + "</b>? Send a place name, postal code or address, or share a location."
+	return "What is the new location of <b>" + esc(label) + "</b>? Send a place name, postal code or address, or share a location." +
+		"\n\n" + moveWarning(label)
 }
 
-func movedPlaceText(label string) string {
-	return "Changed the location of <b>" + esc(label) + "</b>. Trips already scheduled keep the old one."
+// moveWarning says what editing a place's location does to trips.
+func moveWarning(label string) string {
+	return "⚠️ Any trip from or to <b>" + esc(label) + "</b> that you haven't left for yet will use the new location too. " +
+		"I'll plan it again, so its route and leave time may change."
+}
+
+// movedPlaceText confirms a place's new location, with the trips planned
+// again for it.
+func movedPlaceText(label string, trips []Trip, now time.Time) string {
+	out := "Changed the location of <b>" + esc(label) + "</b>."
+	if len(trips) > 0 {
+		out += " I planned " + lo.Ternary(len(trips) == 1, "this trip", "these trips") + " again:"
+	}
+	for _, t := range trips {
+		out += fmt.Sprintf("\n\n<b>%s</b> by %s %s\nLeave by <b>%s</b> · %s",
+			placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now), hhmm(t.Plan.LatestDeparture), keyRides(t.Plan.RouteKey))
+	}
+	return out
+}
+
+// placeNotMovedText refuses a new location that trip t cannot follow.
+func placeNotMovedText(label string, t Trip, now time.Time) string {
+	return fmt.Sprintf("I didn't change <b>%s</b>: with that location, your trip to <b>%s</b> by %s %s would no longer work. "+
+		"Cancel it with /trips first, or pick another location.",
+		esc(label), placeName(t.To), hhmm(t.ArriveBy), dayPhrase(t.ArriveBy, now))
+}
+
+func cannotReplanText(label string) string {
+	return "I didn't change <b>" + esc(label) + "</b>, because I couldn't plan your trips again right now. Please try again later."
 }
 
 // askLabelText asks for the label to save the pending place under, or a new

@@ -121,6 +121,16 @@ SET route_key = $2, latest_departure = $3, safe_departure = $4, first_board_at =
     board_deadline = $6, rail_stations = $7, alert_at = $8
 WHERE id = $1;
 
+-- ReplanTrip saves a new plan for a scheduled trip whose start or destination
+-- moved. Messages already sent were about the old plan, so they are due again.
+-- name: ReplanTrip :execrows
+UPDATE trips
+SET route_key = sqlc.arg(route_key), latest_departure = sqlc.arg(latest_departure), safe_departure = sqlc.narg(safe_departure), first_board_at = sqlc.arg(first_board_at),
+    board_deadline = sqlc.narg(board_deadline), rail_stations = sqlc.arg(rail_stations), alert_at = sqlc.arg(alert_at),
+    alert_sent_at = NULL, alert_message_id = NULL, leave_now_sent_at = NULL
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND status = 'scheduled'
+  AND (origin_place_id = sqlc.arg(place_id)::bigint OR dest_place_id = sqlc.arg(place_id)::bigint);
+
 -- name: MarkLeaveNowSent :exec
 UPDATE trips SET leave_now_sent_at = $2 WHERE id = $1;
 

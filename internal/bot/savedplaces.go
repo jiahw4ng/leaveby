@@ -9,6 +9,7 @@ import (
 
 	"github.com/rivo/uniseg"
 	"github.com/samber/lo"
+	lop "github.com/samber/lo/parallel"
 
 	"github.com/jiahw4ng/leaveby/internal/core"
 )
@@ -192,17 +193,93 @@ func (s *session) deletePlace(ctx context.Context, id int64, label string) error
 	return s.showPlaces(ctx, "Deleted <b>"+esc(label)+"</b>.")
 }
 
-// movePlace makes p the location of the saved place being edited.
+// movePlace makes p the location of the place being edited: home, or a saved
+// place. Trips from or to it that are still to leave follow, planned again.
+// If one of them cannot be, nothing changes, so no trip is ever left with a
+// route from or to somewhere else.
 func (s *session) movePlace(ctx context.Context, p core.Place) error {
-	id, label := s.conv.Place.SavedID, s.conv.Place.Label
-	ok, err := s.b.Store.MovePlace(ctx, s.user.TelegramID, id, p)
+	old, ok, err := s.editedPlace(ctx)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return s.placeGone(ctx)
 	}
-	return s.showPlace(ctx, id, movedPlaceText(label))
+	p.SavedID = old.ID
+	trips, err := s.b.Store.TripsUsingPlace(ctx, s.user.TelegramID, old.ID, s.now())
+	if err != nil {
+		return err
+	}
+	trips = lo.Filter(trips, func(t Trip, _ int) bool { return s.toCome(t) })
+	if len(trips) > 0 {
+		if err := s.sayWithoutButtons(ctx, Message{Text: textReplanning}); err != nil {
+			return err
+		}
+		if err := s.flush(ctx); err != nil { // show it while the searches run
+			return err
+		}
+		replanned, refusal := s.replanTrips(ctx, trips, old, p)
+		if refusal != "" {
+			return s.showPlace(ctx, old.ID, refusal)
+		}
+		trips = replanned
+	}
+	ok, err = s.b.Store.MovePlace(ctx, s.user.TelegramID, old.ID, p, trips)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return s.placeGone(ctx)
+	}
+	if old.ID == 0 {
+		s.user.Home = &p
+	}
+	return s.showPlace(ctx, old.ID, movedPlaceText(old.Label, trips, s.now()))
+}
+
+// editedPlace is home or the saved place being edited, as it is now.
+func (s *session) editedPlace(ctx context.Context) (core.SavedPlace, bool, error) {
+	places, err := s.homeAndSaved(ctx)
+	if err != nil {
+		return core.SavedPlace{}, false, err
+	}
+	p, ok := lo.Find(places, func(p core.SavedPlace) bool { return p.ID == s.conv.Place.SavedID })
+	return p, ok, nil
+}
+
+// replanTrips plans trips again with old moved to p, all at once, since each
+// takes several requests. refusal is what to tell the user if one cannot be
+// planned, and is otherwise empty.
+func (s *session) replanTrips(ctx context.Context, trips []Trip, old core.SavedPlace, p core.Place) (replanned []Trip, refusal string) {
+	type result struct {
+		trip Trip
+		ok   bool
+		err  error
+	}
+	results := lop.Map(trips, func(t Trip, _ int) result {
+		if t.From.LatLng == old.Place.LatLng {
+			t.From = p
+		} else {
+			t.To = p
+		}
+		if core.SamePlace(t.From, t.To) {
+			return result{}
+		}
+		plan, ok, err := s.b.Planner.Replan(ctx, t.From.LatLng, t.To.LatLng, t.ArriveBy, t.Plan.RouteKey, s.user.Prefs)
+		t.Plan, t.AlertAt = plan, plan.LatestDeparture.Add(-s.user.Lead())
+		return result{trip: t, ok: ok, err: err}
+	})
+	for i, r := range results {
+		switch {
+		case errors.Is(r.err, core.ErrRoutingUnavailable):
+			s.b.log().WarnContext(ctx, "replan trip", "user", s.user.TelegramID, "trip", trips[i].ID, "err", r.err)
+			return nil, cannotReplanText(old.Label)
+		case r.err != nil || !r.ok:
+			return nil, placeNotMovedText(old.Label, trips[i], s.now())
+		}
+		replanned = append(replanned, r.trip)
+	}
+	return replanned, ""
 }
 
 // labelInput saves the pending place under the label typed, or gives it to

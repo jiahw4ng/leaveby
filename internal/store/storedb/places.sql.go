@@ -41,26 +41,31 @@ WITH copy AS (
     INSERT INTO places (user_id, label, lat, lng, address, postal_code)
     SELECT p.user_id, p.label, p.lat, p.lng, p.address, p.postal_code
     FROM places p
-    WHERE p.id = $1 AND p.user_id = $2
-      AND EXISTS (SELECT 1 FROM trips t WHERE t.origin_place_id = p.id OR t.dest_place_id = p.id)
+    WHERE p.id = $1 AND p.user_id = $3
+      AND EXISTS (SELECT 1 FROM trips t
+                  WHERE (t.origin_place_id = p.id OR t.dest_place_id = p.id)
+                    AND t.id <> ALL($2::bigint[]))
     RETURNING id
 )
 UPDATE trips t
 SET origin_place_id = CASE WHEN t.origin_place_id = $1 THEN copy.id ELSE t.origin_place_id END,
     dest_place_id   = CASE WHEN t.dest_place_id = $1 THEN copy.id ELSE t.dest_place_id END
 FROM copy
-WHERE t.origin_place_id = $1 OR t.dest_place_id = $1
+WHERE (t.origin_place_id = $1 OR t.dest_place_id = $1)
+  AND t.id <> ALL($2::bigint[])
 `
 
 type DetachTripsParams struct {
 	PlaceID int64
+	Kept    []int64
 	UserID  int64
 }
 
-// DetachTrips gives the trips that start or end at a saved place a copy of it
-// of their own, so that moving the place leaves them as planned.
+// DetachTrips gives the trips that start or end at a place, but those in
+// kept, a copy of it of their own, so that moving the place leaves them as
+// they were.
 func (q *Queries) DetachTrips(ctx context.Context, arg DetachTripsParams) error {
-	_, err := q.db.Exec(ctx, detachTrips, arg.PlaceID, arg.UserID)
+	_, err := q.db.Exec(ctx, detachTrips, arg.PlaceID, arg.Kept, arg.UserID)
 	return err
 }
 
@@ -145,8 +150,9 @@ func (q *Queries) ListSavedPlaces(ctx context.Context, telegramUserID int64) ([]
 }
 
 const movePlace = `-- name: MovePlace :execrows
-UPDATE places SET label = $3, lat = $4, lng = $5, address = $6, postal_code = $7
-WHERE id = $1 AND user_id = $2 AND saved_label IS NOT NULL
+UPDATE places p SET label = $3, lat = $4, lng = $5, address = $6, postal_code = $7
+WHERE p.id = $1 AND p.user_id = $2
+  AND (p.saved_label IS NOT NULL OR p.id = (SELECT u.home_place_id FROM users u WHERE u.id = $2))
 `
 
 type MovePlaceParams struct {
@@ -159,6 +165,7 @@ type MovePlaceParams struct {
 	PostalCode *string
 }
 
+// MovePlace changes where the user's home or a saved place is.
 func (q *Queries) MovePlace(ctx context.Context, arg MovePlaceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, movePlace,
 		arg.ID,

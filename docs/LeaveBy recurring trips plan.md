@@ -48,7 +48,7 @@
 
 ## 6. Manage places
 - Shows a button for home and each saved place, and ➕ Add place. Tapping a place shows its label and full address, with ✏️ Edit label, 📍 Edit location, 🗑 Delete and ⬅ Back. Home has only 📍 Edit location (the existing UC08 flow) and ⬅ Back.
-- Editing a location keeps the place's ID. Trips already scheduled keep the old location.
+- Editing a location, home's included, keeps the place's ID. Every trip from or to it that is still to leave follows, planned again, and the user is warned of this when they edit. If one of those trips would no longer work, nothing changes.
 - Add place: UC07 for the place, then the same label prompt as section 4. At most 10 saved places.
 - Backed by `core.SavedPlace{ID, Label, Place}`, a unique index on `places (user_id, lower(label))` where a label is set, and Store methods `SavedPlaces`, `SavePlace`, `RenamePlace`, `MovePlace`, `DeletePlace`.
 - A trip that starts or ends at a saved place points at that place's row (`core.Place` gains `SavedID`; `ScheduleTrip` and `SaveRecurringTrip` use it instead of inserting a copy). In the same transaction, `DeletePlace` refuses while a scheduled or under-way trip or a recurring series starts or ends there. The user is told which ones ("Used by your Mon, Wed trip to NUS and 1 other trip. Cancel or delete them first.") and the place stays.
@@ -108,7 +108,7 @@ Before recurring trips, which use the same chooser.
 
 ### Phase 4: Recurring trips (section 5, recurring part of 3)
 Decided:
-- A series that uses Home follows a home change. Changing home adds a new `places` row, so the series must refer to home itself and not to that row. A series that uses a saved place follows its edits, since the place keeps its row. Trips already scheduled keep the old location
+- A series follows changes to Home and to saved places. It points at the `places` row, which keeps its ID when the place moves. A trip already created from the series is planned again, as any trip is
 - There is no "Skip next"
 
 Storage and job:

@@ -141,7 +141,7 @@ func TestUserHome(t *testing.T) {
 	got, _, err = s.User(ctx, 7)
 	require.NoError(t, err)
 	assert.Equal(t, oasis, *got.Home)
-	assert.Equal(t, 2, places(), "the old home is kept")
+	assert.Equal(t, 1, places(), "the home keeps its row")
 
 	u.Home = nil
 	require.NoError(t, s.SaveUser(ctx, u))

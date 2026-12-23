@@ -188,20 +188,49 @@ func (s *MemStore) RenamePlace(_ context.Context, telegramID, placeID int64, lab
 	return true, nil
 }
 
-func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p core.Place) (bool, error) {
+func (s *MemStore) TripsUsingPlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	saved := s.places[telegramID]
-	i := slices.IndexFunc(saved, func(o core.SavedPlace) bool { return o.ID == placeID })
-	if i < 0 {
-		return false, nil
+	return s.usingPlace(telegramID, placeID, now), nil
+}
+
+func (s *MemStore) usingPlace(telegramID, placeID int64, now time.Time) []Trip {
+	home := s.users[telegramID].Home
+	at := func(p core.Place) bool {
+		if placeID == 0 {
+			return home != nil && p == *home
+		}
+		return p.SavedID == placeID
 	}
+	return lo.Filter(s.upcoming(telegramID, now), func(t Trip, _ int) bool { return at(t.From) || at(t.To) })
+}
+
+func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p core.Place, replanned []Trip) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	p.SavedID = placeID
-	saved[i].Place = p
-	for j := range s.trips[telegramID] {
-		t := &s.trips[telegramID][j]
-		for _, end := range []*core.Place{&t.From, &t.To} {
-			if end.SavedID == placeID {
+	if placeID == 0 {
+		u, ok := s.users[telegramID]
+		if !ok || u.Home == nil {
+			return false, nil
+		}
+		u.Home = &p
+		s.users[telegramID] = u
+	} else {
+		saved := s.places[telegramID]
+		i := slices.IndexFunc(saved, func(o core.SavedPlace) bool { return o.ID == placeID })
+		if i < 0 {
+			return false, nil
+		}
+		saved[i].Place = p
+	}
+	for i, t := range s.trips[telegramID] {
+		if r, ok := lo.Find(replanned, func(r Trip) bool { return r.ID == t.ID }); ok {
+			s.trips[telegramID][i] = copyTrip(r)
+			continue
+		}
+		for _, end := range []*core.Place{&s.trips[telegramID][i].From, &s.trips[telegramID][i].To} {
+			if placeID != 0 && end.SavedID == placeID {
 				end.SavedID = 0
 			}
 		}
@@ -212,10 +241,7 @@ func (s *MemStore) MovePlace(_ context.Context, telegramID, placeID int64, p cor
 func (s *MemStore) DeletePlace(_ context.Context, telegramID, placeID int64, now time.Time) ([]Trip, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	inUse := lo.Filter(s.upcoming(telegramID, now), func(t Trip, _ int) bool {
-		return t.From.SavedID == placeID || t.To.SavedID == placeID
-	})
-	if len(inUse) > 0 {
+	if inUse := s.usingPlace(telegramID, placeID, now); len(inUse) > 0 {
 		return inUse, nil
 	}
 	s.places[telegramID] = lo.Reject(s.places[telegramID], func(p core.SavedPlace, _ int) bool { return p.ID == placeID })

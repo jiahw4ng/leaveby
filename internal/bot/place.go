@@ -212,6 +212,9 @@ func (s *session) retryPlace(ctx context.Context) error {
 func (s *session) placeResolved(ctx context.Context, p core.Place) error {
 	switch s.conv.Place.For {
 	case placeHome:
+		if s.user.Home != nil {
+			return s.movePlace(ctx, p)
+		}
 		s.user.Home = &p
 		if err := s.saveUser(ctx); err != nil {
 			return err
